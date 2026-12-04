@@ -1,0 +1,7 @@
+﻿MyLauncher INSTALLATION TERMS
+
+1. MyLauncher is an unofficial launcher, not affiliated with Mojang or Microsoft.
+2. Playing requires accepting the Minecraft EULA: https://www.minecraft.net/eula
+3. The program is provided "as is", without warranty.
+4. The launcher downloads game files, Java and mod loaders from the internet.
+5. Settings are kept in %APPDATA%\.mylauncher and are not removed with the program.

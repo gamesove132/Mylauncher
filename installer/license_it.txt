@@ -1,0 +1,7 @@
+﻿CONDIZIONI DI INSTALLAZIONE DI MyLauncher
+
+1. MyLauncher è un launcher non ufficiale, non affiliato a Mojang o Microsoft.
+2. Per giocare occorre accettare la EULA di Minecraft: https://www.minecraft.net/eula
+3. Il programma è fornito "così com'è", senza garanzie.
+4. Il launcher scarica da internet file di gioco, Java e mod loader.
+5. Le impostazioni restano in %APPDATA%\.mylauncher e non vengono rimosse col programma.

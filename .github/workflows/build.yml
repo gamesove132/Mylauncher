@@ -1,0 +1,47 @@
+name: Build MyLauncher
+on: [push, workflow_dispatch]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt "pyinstaller>=6"
+      - run: python -m unittest discover tests
+      - run: pyinstaller --noconfirm --clean MyLauncher.spec
+      - name: Self-test of the built EXE
+        shell: pwsh
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\appdata"
+          $p = Start-Process dist\MyLauncher\MyLauncher.exe --selftest -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "self-test timeout" }
+          Get-Content selftest.log
+          if ($p.ExitCode -ne 0) { throw "self-test failed" }
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc installer\MyLauncher.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - name: Install, uninstall, reinstall
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\ml"
+          foreach ($i in 1, 2) {
+            Start-Process "release\MyLauncher Setup.exe" "/VERYSILENT /CURRENTUSER /DIR=$dir" -Wait
+            if (-not (Test-Path "$dir\MyLauncher.exe")) { throw "install failed" }
+            if ($i -eq 1) {
+              Start-Process "$dir\unins000.exe" "/VERYSILENT" -Wait
+              Start-Sleep 5
+              if (Test-Path "$dir\MyLauncher.exe") { throw "uninstall failed" }
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyLauncher-Windows
+          path: |
+            release/MyLauncher Setup.exe
+            dist/MyLauncher/

@@ -30,7 +30,7 @@ class Tests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         patches = [mock.patch.object(launcher, "default_game_dir", lambda: self.tmp),
-                   mock.patch.object(launcher, "OPT_BACKUP", self.tmp / "optimizer_backup.json"),
+                   mock.patch.object(launcher, "opt_backup", lambda: self.tmp / "optimizer_backup.json"),
                    mock.patch.object(launcher, "CONFIG_PATH", self.tmp / "launcher_config.json")]
         for p in patches:
             p.start()

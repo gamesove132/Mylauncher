@@ -1,5 +1,5 @@
 """
-MyLauncher 2.0: Minecraft Java Edition та Bedrock Edition.
+MyLauncher 2.1: Minecraft Java Edition та Bedrock Edition.
 Додаткові модулі лежать у пакеті mylauncher/.
 
 Запуск:
@@ -23,12 +23,12 @@ from pathlib import Path
 
 import minecraft_launcher_lib as mll
 
-from mylauncher import accounts, java_ext, servers
+from mylauncher import accounts, java_ext, servers, storage
 from mylauncher.i18n import LANGUAGES, resource, set_language, t
 from mylauncher.java_ext import LOADERS
 
 APP_NAME = "MyLauncher"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 VERSION_TYPES: dict = {}
 
 
@@ -37,14 +37,8 @@ VERSION_TYPES: dict = {}
 # --------------------------------------------------------------------------
 
 def default_game_dir() -> Path:
-    """Папка з грою. Для Windows це %APPDATA%\\.mylauncher."""
-    if sys.platform.startswith("win"):
-        base = Path(os.environ.get("APPDATA", Path.home()))
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-    else:
-        base = Path.home()
-    return base / ".mylauncher"
+    """Папка з грою з налаштувань (див. mylauncher/storage.py). За замовчуванням %APPDATA%\\.mylauncher."""
+    return storage.game_dir()
 
 
 def ram_status() -> tuple[float, float]:
@@ -97,7 +91,7 @@ def max_allowed_ram_gb() -> int:
     return max(1, min(16, int(total - 1.5)))
 
 
-CONFIG_PATH = default_game_dir() / "launcher_config.json"
+CONFIG_PATH = storage.config_path()  # налаштування лежать окремо від папки гри
 
 DEFAULT_CONFIG = {
     "username": "Player",
@@ -400,7 +394,11 @@ def apply_skin(cfg: dict) -> None:
 # ---------------- оптимізація з відкатом ----------------
 
 OPT_LEVELS = {"max": "Слабкий ПК", "balanced": "Збалансований", "high": "Потужний ПК"}
-OPT_BACKUP = default_game_dir() / "optimizer_backup.json"
+def opt_backup() -> Path:
+    return default_game_dir() / "optimizer_backup.json"
+
+
+
 _BACKUP_CFG_KEYS = ("jvm_profile", "high_priority", "close_on_launch", "opt_level")
 
 
@@ -461,7 +459,7 @@ def write_options(opts: dict) -> None:
 
 
 def optimization_backup_exists() -> bool:
-    return OPT_BACKUP.is_file()
+    return opt_backup().is_file()
 
 
 def apply_optimization(cfg: dict, version_id: str, level: str) -> dict:
@@ -471,13 +469,13 @@ def apply_optimization(cfg: dict, version_id: str, level: str) -> dict:
     повертає до стану ДО оптимізації). Повертає зміни для налаштувань лаунчера.
     """
     options = default_game_dir() / "options.txt"
-    if not OPT_BACKUP.is_file():
+    if not opt_backup().is_file():
         data = {
             "options_txt": options.read_text(encoding="utf-8", errors="replace") if options.is_file() else None,
             "cfg": {k: cfg.get(k) for k in _BACKUP_CFG_KEYS},
         }
-        OPT_BACKUP.parent.mkdir(parents=True, exist_ok=True)
-        OPT_BACKUP.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        opt_backup().parent.mkdir(parents=True, exist_ok=True)
+        opt_backup().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     write_options(perf_options(version_id, level))
     return {
         "jvm_profile": {"max": "max", "balanced": "low", "high": "standard"}[level],
@@ -489,16 +487,16 @@ def apply_optimization(cfg: dict, version_id: str, level: str) -> dict:
 
 def restore_optimization() -> dict | None:
     """Повертає options.txt і налаштування лаунчера до стану до оптимізації. None - копії нема."""
-    if not OPT_BACKUP.is_file():
+    if not opt_backup().is_file():
         return None
-    data = json.loads(OPT_BACKUP.read_text(encoding="utf-8"))
+    data = json.loads(opt_backup().read_text(encoding="utf-8"))
     options = default_game_dir() / "options.txt"
     if data.get("options_txt") is None:
         if options.is_file():
             options.unlink()
     else:
         options.write_text(data["options_txt"], encoding="utf-8")
-    OPT_BACKUP.unlink()
+    opt_backup().unlink()
     saved = data.get("cfg", {})
     return {k: v for k, v in saved.items() if v is not None} | {"opt_level": ""}
 
@@ -990,6 +988,7 @@ def run_gui(selftest: bool = False) -> None:
                              "Для нового інтерфейсу потрібен Pillow.\nВстановіть: pip install pillow\n"
                              "(або запустіть Запуск.bat)")
         return
+    storage.init()  # міграція з 2.0 і читання шляху до папки гри
 
     def friendly_error(e: Exception, what: str) -> str:
         mod = type(e).__module__
@@ -1002,11 +1001,17 @@ def run_gui(selftest: bool = False) -> None:
         PAGES = {"java": [("home", "Головна", "home"), ("mods", "Моди", "mods"), ("packs", "Ресурспаки", "packs"),
                           ("skins", "Скіни", "image"), ("servers", "Сервери", "list"),
                           ("accounts", "Акаунти", "gem"), ("settings", "Налаштування", "settings"),
-                          ("about", "Про програму", "info")],
+                          ("storage", "Сховище", "folder"), ("about", "Про програму", "info")],
                  "bedrock": [("bhome", "Головна", "home"), ("bpacks", "Пакунки", "packs"),
                              ("servers", "Сервери", "list"), ("accounts", "Акаунти", "gem"),
-                             ("settings", "Налаштування", "settings"), ("about", "Про програму", "info")]}
+                             ("settings", "Налаштування", "settings"), ("storage", "Сховище", "folder"),
+                             ("about", "Про програму", "info")]}
         theme_keys = tuple(THEMES)
+
+        @property
+        def game_dir(self) -> Path:
+            """Завжди актуальна папка гри (змінюється при перенесенні)."""
+            return default_game_dir()
 
         # ================================================================
         #  Ініціалізація
@@ -1030,12 +1035,15 @@ def run_gui(selftest: bool = False) -> None:
             self.theme_key = self.cfg["theme"]
             self.pal = THEMES[self.theme_key]
             set_language(self.cfg["language"])
-            self.game_dir = default_game_dir()
             self.accounts = accounts.AccountStore(self.game_dir)
             self.server_list = servers.load(self.game_dir)
             self.server_status = ""
             self.pending_server = None
             self.login_busy = False
+            self.game_proc = None
+            self.transfer_cancel = None
+            self.transfer_text = ""
+            self.storage_stats: dict = {}
             self.closing = False
             self.skin_yaw = 25.0
             self.bedrock_found: dict = {}
@@ -1084,6 +1092,7 @@ def run_gui(selftest: bool = False) -> None:
             self.after(200, lambda: dark_titlebar(self))
             if self.cfg.get("edition") == "bedrock":
                 self.after(300, self._detect_bedrock)
+            self.after(700, self._check_storage_available)
 
         def report_callback_exception(self, exc, val, tb):
             import traceback
@@ -1511,6 +1520,8 @@ def run_gui(selftest: bool = False) -> None:
                 cb.close()
             if key != self.page:
                 self.page = key
+                if key == "storage" and self.transfer_cancel is None:
+                    self.storage_stats = {}  # заново порахувати зайняте місце
                 self._render_ui()
 
         def _render_ui(self):
@@ -1769,6 +1780,8 @@ def run_gui(selftest: bool = False) -> None:
             self.button(ix + bw2 + 8, vy + 142, bw2, 36, t("Скинути"), self._clear_bg, "secondary", icon="undo")
             self.label(ix, vy + 190, t("Мова"))
             self.field(self.cmb_lang, ix, vy + 206, lw - 36)
+            self.button(ix, vy + 256, lw - 36, 36, t("Розташування файлів"), lambda: self.show_page("storage"),
+                        "secondary", icon="folder", size=9)
 
             rx = x0 + lw + gap
             self.card(rx, top, rw, hh, t("Пам'ять і копії"))
@@ -2261,6 +2274,7 @@ def run_gui(selftest: bool = False) -> None:
 
                 proc = subprocess.Popen(cmd, cwd=game_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         stdin=subprocess.DEVNULL, text=True, errors="replace", **kwargs)
+                self.game_proc = proc
                 self.msgs.put(("status", t("Гра запущена")))
                 for line in proc.stdout:  # type: ignore[union-attr]
                     self.msgs.put(("log", line.rstrip()))

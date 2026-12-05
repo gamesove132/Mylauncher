@@ -1,5 +1,8 @@
-"""Нові сторінки інтерфейсу: скіни, акаунти, сервери, Bedrock."""
+"""Нові сторінки інтерфейсу: скіни, акаунти, сервери, Bedrock, розташування файлів."""
 import io
+import os
+import subprocess
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -7,7 +10,7 @@ from tkinter import filedialog
 
 from PIL import Image, ImageTk
 
-from . import accounts, bedrock, servers, skins
+from . import accounts, bedrock, servers, skins, storage
 from .i18n import resource, t
 from .widgets import dialog
 
@@ -483,3 +486,310 @@ class PagesMixin:
             with Image.open(resource("assets", name)) as im:
                 self._cache[key] = ImageTk.PhotoImage(im.convert("RGBA").resize((size, size)))
         return self._cache[key]
+
+
+    # ================================================================
+    #  Розташування файлів (2.1)
+    # ================================================================
+    FOLDER_LABELS = (("versions", "Версії"), ("libraries", "Бібліотеки"), ("assets", "Ресурси гри"),
+                     ("mods", "Моди"), ("resourcepacks", "Ресурспаки"), ("saves", "Світи"),
+                     ("screenshots", "Скріншоти"), ("logs", "Журнали"), ("backups", "Копії"),
+                     ("other", "Інше (акаунти, налаштування)"))
+
+    def _open_path(self, path: Path):
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(path)  # type: ignore[attr-defined]
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(path)])
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+        except OSError as e:
+            self.error(str(e))
+
+    def _open_game_dir(self):
+        d = self.game_dir
+        if not storage.is_available(d):
+            self.error(t("Диск з папкою гри зараз недоступний: {path}", path=d))
+            return
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            self.error(str(e))
+            return
+        self._open_path(d)
+
+    def _refresh_storage_stats(self):
+        gd = self.game_dir
+        self.storage_stats = {"path": str(gd), "loading": True}
+
+        def work():
+            sizes = storage.folder_sizes(gd)
+            try:
+                import shutil
+                du = shutil.disk_usage(storage.nearest_existing(gd))
+                total, free = du.total, du.free
+            except OSError:
+                total = free = 0
+            return {"path": str(gd), "sizes": sizes, "used": sum(sizes.values()), "total": total, "free": free}
+
+        def done(res):
+            if res and res["path"] == str(self.game_dir):
+                self.storage_stats = res
+                if self.page == "storage":
+                    self._render_ui()
+
+        self.run_bg(work, done)
+
+    def page_storage(self, x0, y0, W, H):
+        if self.cfg.get("edition") == "bedrock":
+            return self._page_storage_bedrock(x0, y0, W, H)
+        pal = self.pal
+        gd = self.game_dir
+        self.title_block(x0, y0, t("Розташування файлів"), t("Де лаунчер зберігає версії, моди та світи"))
+        if self.storage_stats.get("path") != str(gd):
+            self._refresh_storage_stats()
+        st = self.storage_stats
+        top = y0 + 76
+        ch = 222
+        ix, iw = x0 + 18, W - 36
+        self.card(x0, top, W, ch, t("Папка гри"))
+        self.T(ix, top + 42, str(gd), 12, True, width=iw)
+        if not storage.is_available(gd):
+            self.T(ix, top + 68, t("Диск з цією папкою недоступний."), 9, True, pal["err"], width=iw)
+        elif st.get("loading"):
+            self.T(ix, top + 68, t("Рахую зайняте місце..."), 9, False, pal["muted"], width=iw)
+        elif st.get("total"):
+            self.T(ix, top + 68, t("Гра займає {used}. На диску вільно {free} з {total}.", used=storage.human(st["used"]),
+                                   free=storage.human(st["free"]), total=storage.human(st["total"])), 9, False, pal["fg"], width=iw)
+            by = top + 96
+            self.canvas.create_rectangle(ix, by, ix + iw, by + 10, fill=pal["field"], outline="", tags="ui")
+            others = max(0, st["total"] - st["free"] - st["used"])
+            w_others = iw * others / st["total"]
+            w_game = max(2, iw * st["used"] / st["total"]) if st["used"] else 0
+            self.canvas.create_rectangle(ix, by, ix + w_others, by + 10, fill=pal["muted"], outline="", tags="ui")
+            self.canvas.create_rectangle(ix + w_others, by, ix + w_others + w_game, by + 10, fill=pal["logo"][0],
+                                         outline="", tags="ui")
+            self.T(ix, by + 16, t("Колір теми: гра. Сірий: інші дані на цьому диску."), 8, False, pal["muted"], width=iw)
+        busy = self.transfer_cancel is not None
+        if busy:
+            self.dyn["tr"] = self.T(ix, top + 142, self.transfer_text, 10, True, pal["fg"], width=iw)
+            self.button(ix, top + ch - 56, iw, 40, t("Скасувати перенесення"), self.transfer_cancel.set, "secondary", icon="undo")
+        else:
+            bw = (iw - 8) // 2
+            self.button(ix, top + ch - 56, bw, 40, t("Змінити розташування"), self._on_change_storage, "primary", icon="folder")
+            self.button(ix + bw + 8, top + ch - 56, bw, 40, t("Відкрити папку"), self._open_game_dir, "secondary", icon="folder")
+        c2 = top + ch + 14
+        h2 = H - 76 - ch - 14
+        self.card(x0, c2, W, h2, t("Що зберігається в цій папці"))
+        sizes = st.get("sizes")
+        half = (len(self.FOLDER_LABELS) + 1) // 2
+        colw = iw // 2
+        for i, (key, label) in enumerate(self.FOLDER_LABELS):
+            cx = ix + (i // half) * colw
+            cy = c2 + 44 + (i % half) * 26
+            self.T(cx, cy, t(label), 9, False, pal["muted"], width=colw - 110)
+            val = storage.human(sizes[key]) if sizes else "..."
+            self.T(cx + colw - 24, cy, val, 9, True, pal["fg"], anchor="ne")
+        self.T(ix, c2 + 44 + half * 26 + 6, t("Програма й ігрові дані незалежні: видалення чи оновлення лаунчера не торкається "
+                                              "світів, модів, ресурспаків та акаунтів."), 9, False, pal["muted"], width=iw)
+
+    # ---- зміна розташування ----
+    def _storage_error_text(self, e: "storage.StorageError") -> str:
+        return {"same": t("Це вже поточна папка гри."),
+                "nested": t("Нова папка не може лежати всередині старої (і навпаки). Оберіть іншу."),
+                "not_empty": t("Папка не порожня. Оберіть порожню або нову папку."),
+                "not_writable": t("У цю папку не вдається записати файли. Оберіть іншу."),
+                "no_space": t("На цьому диску замало вільного місця."),
+                "copy": t("Не вдалося скопіювати файл: {detail}", detail=e.detail),
+                "verify": t("Перевірка не пройшла, файл відрізняється від оригіналу: {detail}", detail=e.detail),
+                "pointer": t("Не вдалося зберегти новий шлях: {detail}", detail=e.detail),
+                "cancelled": t("Перенесення скасовано.")}.get(e.code, str(e))
+
+    def _on_change_storage(self):
+        if self.busy or self.transfer_cancel is not None:
+            self.error(t("Дочекайтесь завершення поточної операції."))
+            return
+        if self.game_proc is not None and self.game_proc.poll() is None:
+            self.error(t("Закрийте гру перед зміною розташування файлів."))
+            return
+        old = self.game_dir
+        chosen = filedialog.askdirectory(title=t("Оберіть папку для даних гри"), mustexist=False,
+                                         initialdir=str(storage.nearest_existing(old)))
+        if not chosen:
+            return
+        new = storage.suggest_target(Path(chosen))
+        if storage._same(new, old):
+            self.info(t("Розташування файлів"), t("Це вже поточна папка гри."))
+            return
+
+        def work():
+            return storage.used_space(old), storage.free_space(new)
+
+        def done(res):
+            if res:
+                self._ask_storage_mode(old, new, *res)
+
+        self.msgs.put(("status", t("Рахую розмір даних...")))
+        self.run_bg(work, done)
+
+    def _ask_storage_mode(self, old: Path, new: Path, used: int, free: int):
+        self.msgs.put(("status", ""))
+        text = t("Нова папка: {new}\n\nЗараз у папці гри {used}. На новому диску вільно {free}.\n\n"
+                 "Перенести всі дані (світи, моди, ресурспаки, версії) чи почати з чистої папки? "
+                 "Старі файли не видаляються, доки перенесення не перевірено.", new=new, used=storage.human(used),
+                 free=storage.human(free))
+        idx, _ = dialog(self, self.pal, t("Змінити розташування"), text,
+                        [t("Перенести всі дані"), t("Почати з чистої папки"), t("Скасувати")])
+        if idx not in (0, 1):
+            return
+        try:
+            storage.check_target(new, old, used if idx == 0 else 0)
+        except storage.StorageError as e:
+            self.error(self._storage_error_text(e))
+            return
+        self._start_transfer(old, new, "move" if idx == 0 else "clean")
+
+    def _set_transfer_text(self, text: str):
+        self.transfer_text = text
+        if "tr" in self.dyn:
+            self.canvas.itemconfig(self.dyn["tr"], text=text)
+
+    def _start_transfer(self, old: Path, new: Path, mode: str):
+        self._save_now()
+        self.transfer_cancel = cancel = threading.Event()
+        self.transfer_text = t("Підготовка...")
+        self.show_page("storage")
+        self._set_busy(True)
+
+        def progress(stage, frac):
+            label = t("Копіювання файлів...") if stage == "copy" else t("Перевірка цілісності...")
+            self.msgs.put(("progress", frac * 100))
+            self.msgs.put(("call", lambda: self._set_transfer_text(f"{label} {frac * 100:.0f}%")))
+
+        def job():
+            try:
+                res = storage.transfer(old, new, mode, progress, cancel)
+            except storage.StorageError as e:
+                self.msgs.put(("call", lambda e=e: self._transfer_failed(e)))
+                return
+            except Exception as e:  # noqa: BLE001
+                err = storage.StorageError("copy", str(e))
+                self.msgs.put(("call", lambda: self._transfer_failed(err)))
+                return
+            self.msgs.put(("call", lambda: self._transfer_done(old, new, mode, res)))
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _transfer_finish_ui(self):
+        self.transfer_cancel = None
+        self.transfer_text = ""
+        self._set_progress(0)
+        self._set_busy(False)
+
+    def _transfer_failed(self, e: "storage.StorageError"):
+        self._transfer_finish_ui()
+        self.storage_stats = {}
+        if e.code == "cancelled":
+            self.info(t("Розташування файлів"), t("Перенесення скасовано. Лаунчер працює зі старою папкою, нічого не втрачено."))
+        else:
+            self.error(self._storage_error_text(e) + "\n\n" +
+                       t("Старий шлях збережено, перенесені частини нової папки прибрано."))
+
+    def _transfer_done(self, old: Path, new: Path, mode: str, res: dict):
+        if mode == "move":  # шляхи до скіна, фону й Java, що лежали в старій папці
+            for var in (self.var_skin, self.var_bg, self.var_java):
+                var.set(storage.rebase_path(var.get().strip(), old, new))
+        self._save_now()
+        self.accounts = accounts.AccountStore(new)
+        self.server_list = servers.load(new)
+        self.storage_stats = {}
+        self._transfer_finish_ui()
+        self._reload_versions()
+        self._refresh_lists()
+        self._render_ui()
+        if mode == "clean":
+            self.info(t("Розташування файлів"), t("Готово. Лаунчер працює з новою порожньою папкою: {new}\n"
+                                                  "Акаунти перенесено. Стара папка залишилась без змін: {old}", new=new, old=old))
+            return
+        idx, _ = dialog(self, self.pal, t("Перенесення завершено"),
+                        t("Дані перенесено та перевірено. Тепер усе працює з {new}.\n\n"
+                          "Видалити старі файли з {old}? Резервна копія налаштувань збережена в {backup}.",
+                          new=new, old=old, backup=res["backup"]),
+                        [t("Залишити старі файли"), t("Видалити старі файли")])
+        if idx == 1:
+            def work():
+                return storage.delete_old(old, res["files"], new)
+
+            def done(n):
+                if n is not None:
+                    self.info(t("Розташування файлів"), t("Видалено файлів зі старої папки: {n}", n=n))
+            self.run_bg(work, done)
+
+    def _check_storage_available(self):
+        if storage.is_available():
+            return
+        idx, _ = dialog(self, self.pal, t("Диск з даними недоступний"),
+                        t("Папка гри {path} зараз недоступна: диск відключений або шлях змінено. Підключіть диск і запустіть "
+                          "лаунчер знову, або тимчасово працюйте зі стандартною папкою (збережений шлях не зміниться).",
+                          path=self.game_dir),
+                        [t("Стандартна папка тимчасово"), t("Закрити лаунчер")])
+        if idx == 0:
+            storage.use_temporarily(storage.default_location())
+            self.accounts = accounts.AccountStore(self.game_dir)
+            self.server_list = servers.load(self.game_dir)
+            self.storage_stats = {}
+            self._reload_versions()
+            self._refresh_lists()
+            self._render_ui()
+        else:
+            self._on_close()
+
+    # ---- Bedrock: де лежать дані ----
+    def _page_storage_bedrock(self, x0, y0, W, H):
+        pal = self.pal
+        key = self._bedrock_key()
+        self.title_block(x0, y0, t("Дані Bedrock"), t("Де Windows зберігає світи та ресурспаки"))
+        info = bedrock.data_info(key) if bedrock.is_windows() else {"root": None, "real": None, "folders": {}}
+        top = y0 + 76
+        ch = 262
+        ix, iw = x0 + 18, W - 36
+        self.card(x0, top, W, ch, t("Папка даних Bedrock"))
+        root = info["root"]
+        if root is None:
+            self.T(ix, top + 42, t("Папку даних не знайдено. Запустіть Bedrock хоча б один раз."), 10, True, pal["warn"], width=iw)
+        else:
+            self.T(ix, top + 42, str(root), 11, True, width=iw)
+            y = top + 70
+            if info["real"]:
+                self.T(ix, y, t("Це посилання на інше місце: {path}", path=info["real"]), 9, True, pal["ok"], width=iw)
+                y += 24
+            for name, label in bedrock.SUBFOLDERS:
+                path = info["folders"][name]
+                self.T(ix, y, t(label), 9, False, pal["muted"])
+                self.T(ix + 130, y, str(path) if path.is_dir() else t("ще не створено"), 9, False, pal["fg"], width=iw - 130)
+                y += 24
+        bw = (iw - 16) // 3
+        by = top + ch - 56
+        on = root is not None
+        self.button(ix, by, bw, 40, t("Папка даних гри"), self._open_bedrock_data, "primary", icon="folder", enabled=on)
+        self.button(ix + bw + 8, by, bw, 40, t("Світи"), lambda: self._open_bedrock_sub("minecraftWorlds"),
+                    "secondary", icon="folder", enabled=on)
+        self.button(ix + 2 * (bw + 8), by, bw, 40, t("Ресурспаки"), lambda: self._open_bedrock_sub("resource_packs"),
+                    "secondary", icon="folder", enabled=on)
+        c2 = top + ch + 14
+        self.card(x0, c2, W, H - 76 - ch - 14, t("Як це працює"))
+        self.T(ix, c2 + 44, t("Bedrock Edition установлюють Microsoft Store або Xbox App, і саме Windows керує його даними: "
+                              "світи, ресурспаки та доповнення лежать у папці com.mojang у вашому профілі (зазвичай на диску C:). "
+                              "Лаунчер цю папку не переносить і не змінює, щоб нічого не зламати.\n\n"
+                              "Куди встановлюється сама гра, обирають у Xbox App або Microsoft Store. Якщо у вашій версії "
+                              "гри є параметр сховища, він у налаштуваннях гри: лаунчер лише покаже, де дані зараз."),
+               9, False, pal["muted"], width=iw)
+
+    def _open_bedrock_sub(self, name: str):
+        info = bedrock.data_info(self._bedrock_key()) if bedrock.is_windows() else {"folders": {}}
+        path = info["folders"].get(name)
+        if path is None or not path.is_dir():
+            self.error(t("Цієї папки ще нема. Запустіть Bedrock і створіть світ або імпортуйте пакунок."))
+            return
+        bedrock.open_uri(str(path))

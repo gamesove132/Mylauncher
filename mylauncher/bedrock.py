@@ -86,3 +86,24 @@ def import_pack(path: Path) -> None:
     """Імпорт виконує сама гра: відкриваємо файл, і Minecraft його приймає."""
     check_pack(path)
     os.startfile(path)  # type: ignore[attr-defined]
+
+
+# Підпапки com.mojang: (тека, підпис для інтерфейсу)
+SUBFOLDERS = (("minecraftWorlds", "Світи"), ("resource_packs", "Ресурспаки"),
+              ("behavior_packs", "Behavior-паки"), ("skin_packs", "Скіни"))
+
+
+def real_location(path: Path) -> Path | None:
+    """Якщо папка є посиланням (junction або symlink) на інший диск, повертає справжній шлях."""
+    try:
+        real = path.resolve()
+    except OSError:
+        return None
+    return real if real != path.absolute() else None
+
+
+def data_info(edition: str = "release") -> dict:
+    """Де лежать дані Bedrock. Лише читає, нічого не змінює. {'root', 'real', 'folders': {name: Path}}."""
+    root = data_dir(edition)
+    return {"root": root, "real": real_location(root) if root else None,
+            "folders": {name: root / name for name, _label in SUBFOLDERS} if root else {}}

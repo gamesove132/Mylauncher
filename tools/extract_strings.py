@@ -23,7 +23,7 @@ def strings() -> list[str]:
                 add(node.args[0])
             if isinstance(node, ast.Assign):
                 names = {getattr(x, "id", "") for x in node.targets}
-                if names & {"PAGES", "OPT_LEVELS", "JVM_PROFILES", "CHIP_NAMES", "THEMES"}:
+                if names & {"PAGES", "OPT_LEVELS", "JVM_PROFILES", "CHIP_NAMES", "THEMES", "FOLDER_LABELS", "SUBFOLDERS"}:
                     add(node.value)
             if isinstance(node, ast.For) and isinstance(node.iter, ast.Call):
                 add(node.iter)

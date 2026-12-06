@@ -1,6 +1,6 @@
 ; Інсталятор MyLauncher (Inno Setup 6.x)
 #define AppName "MyLauncher"
-#define AppVersion "2.1.0"
+#define AppVersion "2.2.0"
 
 [Setup]
 AppId={{7E3A9C52-4B1D-4F6E-9A2C-5D8B1E0F7A34}

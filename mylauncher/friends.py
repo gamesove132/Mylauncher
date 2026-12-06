@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
 import requests
@@ -11,8 +12,23 @@ import requests
 from . import accounts
 
 # Адреса вашого сервера статусів. Якщо вписати її тут перед збіркою, у всіх користувачів вона буде за замовчуванням.
-DEFAULT_SERVER = ""
+DEFAULT_SERVER = "https://ehsqmvwaxhuldqukhfdh.supabase.co"
+# Якщо сервер статусів стоїть на Supabase: DEFAULT_SERVER = "https://xxxx.supabase.co", а тут публічний ключ
+# (Project Settings -> API Keys: "Publishable key" або "anon"). Він публічний за задумом: доступ до даних дають лише функції ml_*.
+DEFAULT_KEY = "sb_publishable_kBaTgkSrnhNzSQvGjKKvwQ_flR3caVc"
 TIMEOUT = 8
+
+# Відповідність адрес власного сервера (server/presence_server.py) функціям Supabase (server/supabase/schema.sql).
+RPC = {
+    "/v1/register": ("ml_register", lambda b, tok: {"p_name": b.get("name", "")}),
+    "/v1/presence": ("ml_sync", lambda b, tok: {"p_token": tok, "p_status": b}),
+    "/v1/friends/request": ("ml_request", lambda b, tok: {"p_token": tok, "p_code": b.get("code", "")}),
+    "/v1/friends/accept": ("ml_accept", lambda b, tok: {"p_token": tok, "p_id": b.get("id", "")}),
+    "/v1/friends/decline": ("ml_decline", lambda b, tok: {"p_token": tok, "p_id": b.get("id", "")}),
+    "/v1/friends/remove": ("ml_remove", lambda b, tok: {"p_token": tok, "p_id": b.get("id", "")}),
+    "/v1/delete": ("ml_delete", lambda b, tok: {"p_token": tok}),
+    "/v1/friends": ("ml_overview", lambda b, tok: {"p_token": tok}),
+}
 
 
 class FriendsError(Exception):
@@ -37,13 +53,14 @@ class FriendsClient:
         self.path = folder / "friends.json"
         self.http = session or requests
         self.data = {"server": DEFAULT_SERVER, "id": "", "code": "", "name": "", "token": "", "sealed": "",
-                     "share_server": True, "enabled": False}
+                     "share_server": True, "enabled": False, "key": DEFAULT_KEY}
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             self.data.update({k: v for k, v in saved.items() if k in self.data})
         except (OSError, ValueError):
             pass
         self._token = self.data["token"] or accounts.unseal(self.data["sealed"]).get("t", "")
+        self._sync_cache: tuple[float, dict] | None = None  # відповідь ml_sync: містить і список друзів
 
     # ---- стан ----
     @property
@@ -66,22 +83,56 @@ class FriendsClient:
         tmp.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.path)
 
-    def set_server(self, url: str) -> None:
+    def set_server(self, url: str, key: str | None = None) -> None:
+        """Адреса власного сервера або Supabase. Для Supabase ключ можна дописати через #: https://xxx.supabase.co#КЛЮЧ"""
+        url, _, inline = (url or "").partition("#")
         url = normalize_url(url)
-        if url != self.data["server"]:  # інший сервер: старий акаунт там не діє
-            self.data.update(server=url, id="", code="", token="", sealed="", enabled=False)
+        if key is None:
+            key = inline.strip() or (DEFAULT_KEY if url and url == normalize_url(DEFAULT_SERVER) else "")
+        if url != self.data["server"] or key != self.data["key"]:  # інший сервер: старий акаунт там не діє
+            self.data.update(server=url, key=key, id="", code="", token="", sealed="", enabled=False)
             self._token = ""
+            self._sync_cache = None
         self.save()
 
     def forget(self) -> None:
         self.data.update(id="", code="", token="", sealed="", enabled=False)
         self._token = ""
+        self._sync_cache = None
         self.save()
 
     # ---- HTTP ----
+    def _call_rpc(self, path: str, body: dict | None, timeout: float) -> dict:
+        """Те саме, що _call, але через Supabase: POST /rest/v1/rpc/<функція>. Помилки приходять як {"error": код}."""
+        name, build = RPC.get(path, (None, None))
+        if not name:
+            raise FriendsError("other", path)
+        if path == "/v1/friends" and self._sync_cache and time.monotonic() - self._sync_cache[0] < 10:
+            data, self._sync_cache = self._sync_cache[1], None  # щойно прийшло разом зі статусом: другий запит не потрібен
+            return data
+        try:
+            r = self.http.request("POST", f"{self.data['server']}/rest/v1/rpc/{name}", json=build(body or {}, self._token),
+                                  headers={"apikey": self.data["key"]}, timeout=timeout)
+        except requests.RequestException as e:
+            raise FriendsError("network", str(e)) from e
+        try:
+            payload = r.json()
+        except ValueError:
+            payload = {}
+        if r.status_code != 200 or not isinstance(payload, dict):
+            raise FriendsError("rate" if r.status_code == 429 else "other", f"HTTP {r.status_code}")
+        if payload.get("error"):
+            raise FriendsError(str(payload["error"]))
+        if path == "/v1/presence":
+            self._sync_cache = (time.monotonic(), payload)
+            return {"ok": True, "now": payload.get("now", 0)}
+        return payload
+
     def _call(self, method: str, path: str, body: dict | None = None, auth: bool = True, timeout: float = TIMEOUT) -> dict:
         if not self.data["server"]:
             raise FriendsError("no_server")
+        if self.data["key"]:
+            return self._call_rpc(path, body, timeout)
         headers = {"Authorization": f"Bearer {self._token}"} if auth else {}
         try:
             r = self.http.request(method, self.data["server"] + path, json=body if method == "POST" else None,

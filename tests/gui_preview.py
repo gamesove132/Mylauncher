@@ -278,6 +278,32 @@ def main(out: str | None) -> int:
                     problems.update(f"{edition}/{lang}/{page}: {x}" for x in overflow(app))
                     if out and (lang == "uk" or (theme == "winter" and page in ("home", "settings", "accounts"))):
                         snapshot(app, Path(out) / f"{edition}-{lang}-{theme}-{page}.png")
+    # вкладка «Друзі» у підключеному стані з прикладами всіх статусів
+    app._set_edition("java") if app.cfg["edition"] != "java" else None
+    app.friends._token = "x"
+    app.friends.data.update(server="https://friends.example", enabled=True, code="ABCD-EFGH", name="Steve")
+    now = 1_000_000.0
+    base = {"online": False, "state": "offline", "where": "menu", "version": "", "server": "", "last_seen": 0}
+    app.friend_data = {"now": now, "me": {"id": "m", "name": "Steve", "code": "ABCD-EFGH"}, "incoming": [{"id": "i", "name": "Alex_2000"}],
+                       "outgoing": [{"id": "o", "name": "Kate"}],
+                       "friends": [dict(base, id="1", name="Dmytro", online=True, state="playing", where="server",
+                                        version="1.21.1", server="play.example.net:25565", last_seen=now),
+                                   dict(base, id="2", name="Olena", online=True, state="playing", where="world", version="1.20.4", last_seen=now),
+                                   dict(base, id="3", name="Max", online=True, state="online", last_seen=now),
+                                   dict(base, id="4", name="Ihor", last_seen=now - 3 * 3600)]}
+    for lang, name in launcher.LANGUAGES.items():
+        app.var_lang.set(name)
+        app._on_language()
+        for theme in launcher.THEMES:
+            app._set_theme(theme)
+            app._bg_pil = app._compose_bg(theme, *SIZE)
+            app._show_bg(app._bg_pil)
+            app.page = "friends"
+            app._render_ui()
+            rendered += 1
+            problems.update(f"java/{lang}/friends-on: {x}" for x in overflow(app))
+            if out and (lang == "uk" or theme == "winter"):
+                snapshot(app, Path(out) / f"java-{lang}-{theme}-friends-on.png")
     print(f"rendered {rendered} screens, overflow warnings: {len(problems)}")
     for p in sorted(problems):
         print("  ", p)

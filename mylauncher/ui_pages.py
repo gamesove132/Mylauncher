@@ -1,5 +1,6 @@
 """Нові сторінки інтерфейсу: скіни, акаунти, сервери, Bedrock, розташування файлів."""
 import io
+import json
 import os
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from tkinter import filedialog
 
 from PIL import Image, ImageTk
 
-from . import accounts, bedrock, servers, skins, storage
+from . import accounts, bedrock, friends, servers, skins, storage, tlauncher
 from .i18n import resource, t
 from .widgets import dialog
 
@@ -167,23 +168,40 @@ class PagesMixin:
         self.run_bg(work, lambda ok: ok and self.info(t("Скіни"), t("Скін змінено.")))
 
     # ---- Акаунти ----
+    def _account_kind(self, acc: dict) -> str:
+        return {"microsoft": "Microsoft", "ely": "Ely.by"}.get(acc["type"], t("Офлайн"))
+
+    def _on_nick_edited(self):
+        """Якщо нікнейм вручну змінили, коли активний офлайн-акаунт з іншим іменем, активним стає звичайний профіль."""
+        acc = self.accounts.get()
+        if acc and acc["type"] == "offline" and acc["name"] != self.var_name.get().strip():
+            self.accounts.active = ""
+            self.accounts.save()
+
     def page_accounts(self, x0, y0, W, H):
         pal = self.pal
-        self.title_block(x0, y0, t("Акаунти"), t("Вхід необов'язковий: офлайн-профіль працює без нього"))
+        self.title_block(x0, y0, t("Акаунти"), t("Скільки завгодно акаунтів: офлайн, Microsoft, Ely.by"))
         top = y0 + 76
-        lh = 200
-        self.card(x0, top, W, lh, t("Збережені акаунти"))
+        lh = 206
+        lw = int((W - 14) * 0.6)
+        self.card(x0, top, lw, lh, t("Збережені акаунти"))
         lst = self.lst_accounts
         lst.delete(0, "end")
         rows = [("", t("Офлайн-профіль: {name}", name=self.var_name.get()))]
-        rows += [(a["key"], f"{a['name']}  ·  {'Microsoft' if a['type'] == 'microsoft' else 'Ely.by'}")
-                 for a in self.accounts.accounts]
+        rows += [(a["key"], f"{a['name']}  ·  {self._account_kind(a)}") for a in self.accounts.accounts]
         self._account_keys = [k for k, _ in rows]
         for key, text in rows:
             lst.insert("end", ("✓  " if key == self.accounts.active else "     ") + text)
-        self.canvas.create_window(x0 + 18, top + 44, window=lst, anchor="nw", width=W - 36, height=lh - 100, tags="ui")
-        self.button(x0 + 18, top + lh - 48, 180, 36, t("Зробити активним"), self._activate_account, "primary", icon="check")
-        self.button(x0 + 206, top + lh - 48, 140, 36, t("Вийти"), self._logout_account, icon="undo")
+        self.canvas.create_window(x0 + 18, top + 44, window=lst, anchor="nw", width=lw - 36, height=lh - 100, tags="ui")
+        self.button(x0 + 18, top + lh - 48, 170, 36, t("Зробити активним"), self._activate_account, "primary", icon="check")
+        self.button(x0 + 196, top + lh - 48, 130, 36, t("Видалити"), self._logout_account, icon="undo")
+
+        rx, rw = x0 + lw + 14, W - lw - 14
+        self.card(rx, top, rw, lh, t("Новий офлайн-акаунт"))
+        self.label(rx + 18, top + 42, t("Нікнейм"))
+        self.field(self.ent_new_nick, rx + 18, top + 58, rw - 36)
+        self.button(rx + 18, top + 104, rw - 36, 36, t("Додати акаунт"), self._add_offline_account, "primary")
+        self.button(rx + 18, top + 148, rw - 36, 36, t("Імпорт з TLauncher"), self._import_tlauncher, icon="folder")
 
         y = top + lh + 14
         h2 = H - 76 - lh - 14
@@ -213,16 +231,52 @@ class PagesMixin:
         if key is None:
             self.info(t("Акаунти"), t("Оберіть рядок у списку."))
             return
+        acc = self.accounts.get(key)
+        if acc and acc["type"] == "offline":
+            self.var_name.set(acc["name"])  # нікнейм у грі збігається з акаунтом
         self.accounts.active = key
         self.accounts.save()
         self._render_ui()
+
+    def _add_offline_account(self, name: str | None = None):
+        name = (name or self.var_new_nick.get()).strip()
+        if not accounts.valid_nick(name):
+            self.error(t("Нікнейм має містити 3-16 символів: латиниця, цифри або _."))
+            return
+        acc, created = self.accounts.add_offline(name, accounts.offline_uuid(name), activate=True)
+        self.var_name.set(name)
+        self.var_new_nick.set("")
+        self._render_ui()
+        if not created:
+            self.info(t("Акаунти"), t("Такий акаунт уже є: {name}", name=name))
+
+    def _import_tlauncher(self):
+        names = tlauncher.find_nicknames()
+        if not names:
+            appdata = os.environ.get("APPDATA") or str(Path.home())
+            path = filedialog.askopenfilename(
+                title=t("Оберіть файл TLauncher"), initialdir=appdata,
+                filetypes=[("TLauncher", "*.json *.properties"), (t("Усі файли"), "*.*")])
+            if not path:
+                self.info(t("Акаунти"), t("TLauncher не знайдено. Можна вказати файл профілів вручну."))
+                return
+            names = tlauncher.parse_file(Path(path))
+        if not names:
+            self.info(t("Акаунти"), t("У цьому файлі нікнеймів не знайдено."))
+            return
+        added = sum(1 for n in names if self.accounts.add_offline(n, accounts.offline_uuid(n), "tlauncher")[1])
+        self._render_ui()
+        self.info(t("Акаунти"), t("Знайдено нікнеймів: {found}, додано нових: {added}. Паролі та скіни TLauncher "
+                                  "не переносяться.", found=len(names), added=added))
 
     def _logout_account(self):
         acc = self.accounts.get(self._selected_account() or self.accounts.active)
         if acc is None:
             self.info(t("Акаунти"), t("Оберіть акаунт у списку."))
             return
-        if not self.confirm(t("Акаунти"), t("Вийти з акаунта {name}?", name=acc["name"])):
+        text = (t("Видалити офлайн-акаунт {name}?", name=acc["name"]) if acc["type"] == "offline"
+                else t("Вийти з акаунта {name}?", name=acc["name"]))
+        if not self.confirm(t("Акаунти"), text):
             return
         if acc["type"] == "ely":
             self.run_bg(lambda: accounts.ely_logout(self.accounts, acc), lambda _r: self._render_ui())
@@ -703,6 +757,7 @@ class PagesMixin:
         self._save_now()
         self.accounts = accounts.AccountStore(new)
         self.server_list = servers.load(new)
+        self._friends_reload()
         self.storage_stats = {}
         self._transfer_finish_ui()
         self._reload_versions()
@@ -738,6 +793,7 @@ class PagesMixin:
             storage.use_temporarily(storage.default_location())
             self.accounts = accounts.AccountStore(self.game_dir)
             self.server_list = servers.load(self.game_dir)
+            self._friends_reload()
             self.storage_stats = {}
             self._reload_versions()
             self._refresh_lists()
@@ -793,3 +849,322 @@ class PagesMixin:
             self.error(t("Цієї папки ще нема. Запустіть Bedrock і створіть світ або імпортуйте пакунок."))
             return
         bedrock.open_uri(str(path))
+
+
+    # ================================================================
+    #  Друзі (2.2)
+    # ================================================================
+    def _friends_error_text(self, e: "friends.FriendsError") -> str:
+        return {"no_server": t("Вкажіть адресу сервера статусів."),
+                "network": t("Немає зв'язку із сервером статусів. Перевірте адресу та інтернет."),
+                "unauthorized": t("Сервер не впізнав ваш акаунт. Підключіться до друзів заново."),
+                "not_found": t("Такого коду не знайдено."), "already": t("Ця людина вже у ваших друзях."),
+                "self": t("Це ваш власний код."), "rate": t("Забагато спроб. Спробуйте пізніше."),
+                "limit": t("Досягнуто ліміт друзів."), "bad_name": t("Ім'я має містити 1-24 символи.")
+                }.get(e.code, t("Помилка сервера друзів: {detail}", detail=e.detail or e.code))
+
+    def _friend_text(self, f: dict) -> tuple[str, str]:
+        level, key, p = friends.describe(f, self.friend_data.get("now", 0) or 0)
+        texts = {"server": lambda: t("Грає {version} · сервер {server}", **p),
+                 "server_hidden": lambda: t("Грає {version} · на сервері", **p),
+                 "world": lambda: t("Грає {version} · у світі", **p),
+                 "menu": lambda: t("Грає {version} · у меню", **p),
+                 "online": lambda: t("У мережі"), "never": lambda: t("Ще не був у мережі"),
+                 "minutes": lambda: t("Був у мережі {n} хв тому", **p),
+                 "hours": lambda: t("Був у мережі {n} год тому", **p),
+                 "days": lambda: t("Був у мережі {n} дн тому", **p)}
+        text = texts[key]()
+        return level, text
+
+    def _friend_rows(self) -> list[tuple[str, dict]]:
+        d = self.friend_data
+        rows = [("in", x) for x in d.get("incoming", [])]
+        rows += [("friend", x) for x in d.get("friends", [])]
+        rows += [("out", x) for x in d.get("outgoing", [])]
+        return rows
+
+    def _on_friend_select(self, _e=None):
+        sel = self.lst_friends.curselection()
+        rows = getattr(self, "_friend_rows_cache", [])
+        self._friend_sel_id = rows[sel[0]][1]["id"] if sel and sel[0] < len(rows) else None
+
+    def page_friends(self, x0, y0, W, H):
+        pal = self.pal
+        fc = self.friends
+        self.title_block(x0, y0, t("Друзі"), t("Хто в мережі, хто грає, і приєднання до сервера однією кнопкою"))
+        top = y0 + 76
+        ix = x0 + 18
+        if not fc.enabled:
+            self._page_friends_connect(x0, top, W, H - 76)
+            return
+        ch = 168
+        half = (W - 14) // 2
+        # мій код
+        self.card(x0, top, half, ch, t("Мій код друга"))
+        self.T(ix, top + 44, fc.data["code"], 17, True, pal["logo"][0])
+        self.button(x0 + half - 18 - 130, top + 38, 130, 34, t("Копіювати"), self._friends_copy, icon="check")
+        self.toggle(ix, top + 92, t("Показувати мій сервер друзям"), self.var_fr_share, self._friends_toggle_share, half - 36)
+        self.T(ix, top + 124, t("Щоб друзі бачили вас у грі, лаунчер лишається відкритим під час гри."), 8, False,
+               pal["muted"], width=half - 36)
+        # додати друга
+        bx = x0 + half + 14
+        self.card(bx, top, W - half - 14, ch, t("Додати друга"))
+        self.label(bx + 18, top + 42, t("Код друга"))
+        self.field(self.ent_fr_code, bx + 18, top + 58, W - half - 14 - 36)
+        bw = (W - half - 14 - 36 - 8) // 2
+        self.button(bx + 18, top + 108, bw, 38, t("Додати"), self._friends_add, "primary")
+        self.button(bx + 26 + bw, top + 108, bw, 38, t("Вимкнути"), self._friends_disable)
+        # список
+        y = top + ch + 14
+        h = H - 76 - ch - 14
+        self.card(x0, y, W, h, t("Друзі"))
+        lst = self.lst_friends
+        lst.delete(0, "end")
+        rows = self._friend_rows()
+        self._friend_rows_cache = rows
+        sel_index = None
+        for i, (kind, f) in enumerate(rows):
+            if kind == "in":
+                lst.insert("end", "✉  " + t("{name}  ·  хоче додати вас у друзі", name=f["name"]))
+                color = pal["warn"]
+            elif kind == "out":
+                lst.insert("end", "…  " + t("{name}  ·  очікує підтвердження", name=f["name"]))
+                color = pal["muted"]
+            else:
+                level, text = self._friend_text(f)
+                lst.insert("end", f"●  {f['name']}  ·  {text}")
+                color = {"playing": pal["logo"][0], "online": pal["ok"], "offline": pal["muted"]}[level]
+            lst.itemconfig(i, fg=color)
+            if f["id"] == getattr(self, "_friend_sel_id", None):
+                sel_index = i
+        if not rows:
+            lst.insert("end", "     " + t("Поки нікого. Обміняйтесь кодами з другом і додайте один одного."))
+        if sel_index is not None:
+            lst.selection_set(sel_index)
+        self.canvas.create_window(x0 + 18, y + 44, window=lst, anchor="nw", width=W - 36, height=h - 140, tags="ui")
+        status = self.friend_error or self.friend_status or t("Оберіть друга у списку.")
+        self.dyn["fr"] = self.T(ix, y + h - 86, status, 9, False, pal["err"] if self.friend_error else pal["muted"], width=W - 36)
+        by = y + h - 50
+        self.button(ix, by, 160, 36, t("Приєднатися"), self._friends_join, "primary", icon="play", enabled=not self.busy)
+        self.button(ix + 168, by, 130, 36, t("Прийняти"), self._friends_accept, icon="check")
+        self.button(ix + 306, by, 130, 36, t("Видалити"), self._friends_remove)
+        self.button(ix + 444, by, 120, 36, t("Оновити"), self._friends_wake, icon="undo")
+
+    def _page_friends_connect(self, x0, top, W, H):
+        pal = self.pal
+        fc = self.friends
+        ix = x0 + 18
+        h = min(H, 330)
+        if fc.registered:  # акаунт є, але друзів вимкнено
+            self.card(x0, top, W, 190, t("Друзі вимкнено"))
+            self.T(ix, top + 44, t("Ваш акаунт друзів збережено. Увімкніть, щоб знову показувати статус і бачити друзів."),
+                   10, False, pal["fg"], width=W - 36)
+            self.button(ix, top + 112, 200, 40, t("Увімкнути друзів"), self._friends_enable, "primary")
+            self.button(ix + 212, top + 112, 250, 40, t("Видалити акаунт друзів"), self._friends_delete)
+            return
+        self.card(x0, top, W, h, t("Підключення до друзів"))
+        half = (W - 36 - 12) // 2
+        self.label(ix, top + 42, t("Адреса сервера статусів"))
+        self.field(self.ent_fr_server, ix, top + 58, half)
+        self.label(ix + half + 12, top + 42, t("Ваше ім'я для друзів"))
+        self.field(self.ent_fr_name, ix + half + 12, top + 58, half)
+        self.button(ix, top + 112, 220, 40, t("Підключитися"), self._friends_register, "primary", enabled=not self.login_busy)
+        self.T(ix, top + 172, t("Друзі працюють через невеликий сервер статусів: його запускаєте ви або хтось із друзів "
+                                "(інструкція в папці server). Усі мають вказати ту саму адресу. Статус бачать лише "
+                                "ті, кого ви додали й хто додав вас. Без входу в Microsoft це теж працює: достатньо будь-якого акаунта."),
+               9, False, pal["muted"], width=W - 36)
+
+    # ---- дії ----
+    def _friends_call(self, fn, on_ok):
+        def work():
+            try:
+                return "ok", fn()
+            except friends.FriendsError as e:
+                return "err", e
+
+        def done(res):
+            if res is None:
+                return
+            if res[0] == "err":
+                self.error(self._friends_error_text(res[1]))
+            else:
+                on_ok(res[1])
+
+        self.run_bg(work, done)
+
+    def _friends_register(self):
+        name = self.var_fr_name.get().strip() or self.var_name.get().strip()
+        url = self.var_fr_server.get().strip()
+        if not url:
+            self.error(t("Вкажіть адресу сервера статусів."))
+            return
+        self.friends.set_server(url)
+
+        def ok(_data):
+            self.var_fr_share.set(bool(self.friends.data["share_server"]))
+            self._friends_start()
+            self._render_ui()
+
+        self._friends_call(lambda: self.friends.register(name), ok)
+
+    def _friends_add(self):
+        code = self.var_fr_code.get().strip()
+        if not code:
+            self.error(t("Введіть код друга."))
+            return
+
+        def ok(res):
+            self.var_fr_code.set("")
+            if res.get("result") == "friends":
+                self.friend_status = t("Тепер ви друзі: {name}", name=res.get("name", ""))
+            else:
+                self.friend_status = t("Запит надіслано: {name}. Друг має ввести ваш код або прийняти запит.",
+                                       name=res.get("name", ""))
+            self._friends_wake()
+            self._render_ui()
+
+        self._friends_call(lambda: self.friends.request(code), ok)
+
+    def _selected_friend(self):
+        sel = self.lst_friends.curselection()
+        rows = getattr(self, "_friend_rows_cache", [])
+        if not sel or sel[0] >= len(rows):
+            self.info(t("Друзі"), t("Оберіть друга у списку."))
+            return None
+        return rows[sel[0]]
+
+    def _friends_accept(self):
+        row = self._selected_friend()
+        if not row:
+            return
+        kind, f = row
+        if kind != "in":
+            self.info(t("Друзі"), t("Прийняти можна лише вхідний запит."))
+            return
+        self._friends_call(lambda: self.friends.accept(f["id"]), lambda _r: (self._friends_wake(), self._render_ui()))
+
+    def _friends_remove(self):
+        row = self._selected_friend()
+        if not row:
+            return
+        kind, f = row
+        text = t("Видалити {name} зі списку?", name=f["name"])
+        if not self.confirm(t("Друзі"), text):
+            return
+        fn = self.friends.remove if kind == "friend" else self.friends.decline
+        self._friends_call(lambda: fn(f["id"]), lambda _r: (self._friends_wake(), self._render_ui()))
+
+    def _friends_join(self):
+        row = self._selected_friend()
+        if not row:
+            return
+        kind, f = row
+        if kind != "friend":
+            self.info(t("Друзі"), t("Оберіть друга зі списку, а не запит."))
+            return
+        if not f["online"] or f["where"] != "server":
+            self.info(t("Друзі"), t("Друг зараз не на сервері. Приєднатися можна лише до серверів: до одиночних світів "
+                                    "підключитися неможливо."))
+            return
+        if not f["server"]:
+            self.info(t("Друзі"), t("Друг приховав адресу свого сервера."))
+            return
+        addr = friends.parse_server_address(f["server"])
+        if addr is None:
+            self.error(t("Адреса сервера друга некоректна: {server}", server=f["server"]))
+            return
+        if self.busy or (self.game_proc is not None and self.game_proc.poll() is None):
+            self.error(t("Дочекайтесь завершення поточної операції."))
+            return
+        found = friends.resolve_join_version(f["version"], self._all_version_ids(), self.cmb_version.installed)
+        if found is None:
+            self.error(t("Версію друга ({version}) не знайдено в списку версій.", version=f["version"]))
+            return
+        version, how = found
+        text = t("Приєднатися до {name}?\nСервер: {server}\nЛаунчер змінить версію на {version} і запустить гру.",
+                 name=f["name"], server=f["server"], version=version)
+        if how == "base":
+            text += "\n\n" + t("Друг грає зі збіркою {version}: моди з неї потрібно встановити самому.", version=f["version"])
+        if not self.confirm(t("Друзі"), text):
+            return
+        self.var_version.set(version)
+        self.pending_server = addr
+        self._on_play()
+        self.pending_server = None
+
+    def _friends_copy(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.friends.data["code"])
+        self.friend_status = t("Код скопійовано: {code}", code=self.friends.data["code"])
+        self._render_ui()
+
+    def _friends_toggle_share(self):
+        self.friends.data["share_server"] = bool(self.var_fr_share.get())
+        self.friends.save()
+        self._friends_wake()
+
+    def _friends_disable(self):
+        self.friends.data["enabled"] = False
+        self.friends.save()
+        self._friends_stop(send_offline=True)
+        self.friend_data, self.friend_error, self.friend_status = {}, "", ""
+        self._render_ui()
+
+    def _friends_enable(self):
+        self.friends.data["enabled"] = True
+        self.friends.save()
+        self._friends_start()
+        self._render_ui()
+
+    def _friends_delete(self):
+        if not self.confirm(t("Друзі"), t("Видалити акаунт друзів? Список друзів на сервері буде втрачено.")):
+            return
+        self._friends_stop()
+        self._friends_call(self.friends.delete_account, lambda _r: self._render_ui())
+
+    # ---- фонова служба ----
+    def _friends_start(self):
+        if not self.friends.enabled:
+            return
+        if self.friend_service is None:
+            self.friend_service = friends.PresenceService(
+                self.friends, lambda: self.game_state.payload(bool(self.friends.data["share_server"])),
+                lambda data, err: self.msgs.put(("call", lambda: self._apply_friends(data, err))))
+        self.friend_service.start()
+
+    def _friends_stop(self, send_offline: bool = False):
+        if self.friend_service is not None:
+            self.friend_service.stop()
+            self.friend_service = None
+        if send_offline:
+            threading.Thread(target=self.friends.offline, daemon=True).start()
+
+    def _friends_wake(self):
+        if self.friend_service is not None:
+            self.friend_service.wake()
+
+    def _friends_reload(self):
+        """Після зміни папки гри: друзі беруться з нової папки."""
+        self._friends_stop()
+        self.friends = friends.FriendsClient(self.game_dir)
+        self.var_fr_share.set(bool(self.friends.data["share_server"]))
+        self.var_fr_server.set(self.friends.server)
+        self._friends_start()
+
+    def _apply_friends(self, data, err):
+        if self.closing:
+            return
+        if err is not None:
+            msg = self._friends_error_text(err)
+            changed = msg != self.friend_error
+            self.friend_error = msg
+        else:
+            changed = self.friend_error != "" or self._friend_signature(data) != self._friend_signature(self.friend_data)
+            self.friend_error = ""
+            self.friend_data = data
+        if changed and self.page == "friends":
+            self._render_ui()
+
+    @staticmethod
+    def _friend_signature(data: dict) -> str:
+        return json.dumps({k: v for k, v in (data or {}).items() if k != "now"}, sort_keys=True)

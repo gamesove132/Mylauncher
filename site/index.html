@@ -1,0 +1,139 @@
+<title>MyLauncher</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="MyLauncher: лаунчер Minecraft для Java і Bedrock з друзями, модами та вибором диска для ігрових даних.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+  /* Layout: нічне вікно лаунчера в центрі, під ним рядки можливостей; зимова палітра самої програми. */
+  :root {
+    --bg: #f1f5fb; --surface: #ffffff; --surface-2: #e6edf8; --fg: #0e1a33; --muted: #4c5b78;
+    --accent: #1b7fd6; --accent-fg: #ffffff; --line: #cdd9ec; --glow: rgba(27, 127, 214, .22);
+    --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --body: Inter, "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0a111f; --surface: #111b30; --surface-2: #17243f; --fg: #e8eefc; --muted: #9db0d3;
+      --accent: #5bb8ff; --accent-fg: #06101f; --line: #243556; --glow: rgba(91, 184, 255, .25); color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0a111f; --surface: #111b30; --surface-2: #17243f; --fg: #e8eefc; --muted: #9db0d3;
+    --accent: #5bb8ff; --accent-fg: #06101f; --line: #243556; --glow: rgba(91, 184, 255, .25); color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .wrap { max-width: 1040px; margin: 0 auto; }
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 20px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 700 20px var(--display); letter-spacing: -.01em; }
+  .brand i { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(145deg, var(--accent), #2d6bd4); display: block; position: relative; }
+  .brand i::after { content: ""; position: absolute; inset: 7px; border: 2px solid var(--accent-fg); border-radius: 3px; }
+  nav a { color: var(--muted); text-decoration: none; margin-left: 20px; font-size: 15px; }
+  nav a:hover { color: var(--fg); }
+  .hero { padding-block: 40px 28px; display: grid; gap: 22px; justify-items: start; }
+  .hero h1 { font: 700 clamp(2.2rem, 6vw, 3.8rem)/1.05 var(--display); letter-spacing: -.03em; margin: 0; max-width: 16ch; text-wrap: balance; }
+  .hero p.lead { font-size: 1.15rem; color: var(--muted); margin: 0; max-width: 54ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 24px; border-radius: 12px; background: var(--accent); color: var(--accent-fg);
+    font: 600 17px var(--body); text-decoration: none; box-shadow: 0 10px 30px var(--glow); }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:focus-visible, a:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+  .btn svg { width: 20px; height: 20px; }
+  .meta { color: var(--muted); font-size: 14px; }
+  .shot { margin: 18px 0 8px; border-radius: 18px; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 30px 80px var(--glow); }
+  .shot img { display: block; width: 100%; height: auto; border-radius: 10px; }
+  h2 { font: 700 clamp(1.5rem, 3.4vw, 2.1rem)/1.15 var(--display); letter-spacing: -.02em; margin: 0 0 8px; }
+  section { padding-block: 44px; }
+  .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; margin-top: 18px; }
+  .feat { padding: 20px 0; border-top: 1px solid var(--line); min-width: 0; }
+  .feat h3 { font: 600 18px var(--display); margin: 0 0 4px; }
+  .feat p { margin: 0; color: var(--muted); }
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 18px; padding: 0; list-style: none; counter-reset: s; }
+  .steps li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; counter-increment: s; min-width: 0; }
+  .steps li::before { content: counter(s); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); font: 700 15px var(--display); margin-bottom: 10px; }
+  .steps b { display: block; margin-bottom: 4px; }
+  .steps span { color: var(--muted); }
+  details { border-top: 1px solid var(--line); padding: 14px 0; }
+  details:last-of-type { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 8px 0 0; max-width: 70ch; }
+  .cta { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 32px; display: grid; gap: 14px; justify-items: start; }
+  footer { padding-block: 28px 40px; color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+  @media (max-width: 760px) {
+    .features, .steps { grid-template-columns: minmax(0, 1fr); }
+    nav { display: none; }
+    .cta { padding: 22px; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .btn { transition: filter .15s, transform .15s; } .btn:hover { transform: translateY(-1px); } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><i aria-hidden="true"></i>MyLauncher</div>
+    <nav><a href="#features">Можливості</a><a href="#install">Встановлення</a><a href="#faq">Питання</a></nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <h1>Minecraft без зайвого клопоту</h1>
+      <p class="lead">Лаунчер для Java і Bedrock: версії, моди, скіни, акаунти та друзі в одному вікні. Ігрові дані зберігаються на тому диску, який оберете ви.</p>
+      <div class="actions">
+        <a class="btn" id="dl" href="https://github.com/OWNER/REPO/releases/latest/download/MyLauncher_Setup.exe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13M6 11l6 6 6-6M4 21h16"/></svg>
+          Завантажити для Windows
+        </a>
+        <span class="meta">Версія 2.2.0 · Windows 10 і 11 · безкоштовно</span>
+      </div>
+      <div class="shot"><img src="screenshot.jpg" width="1098" height="756" alt="Головне вікно MyLauncher із зимовою темою: нікнейм, версія гри, обсяг пам'яті та кнопка запуску"></div>
+    </div>
+
+    <section id="features">
+      <h2>Що вміє лаунчер</h2>
+      <div class="features">
+        <div class="feat"><h3>Java і Bedrock</h3><p>Запускає ванільні версії, Forge, Fabric, NeoForge та Quilt. Bedrock знаходить гру з Microsoft Store і запускає її.</p></div>
+        <div class="feat"><h3>Друзі та приєднання</h3><p>Бачите, хто в мережі, хто грає і на якому сервері. Одна кнопка змінює версію на ту, що в друга, і заходить до нього.</p></div>
+        <div class="feat"><h3>Скільки завгодно акаунтів</h3><p>Офлайн-акаунти, Microsoft, Ely.by. Нікнейми з TLauncher можна імпортувати в один клік.</p></div>
+        <div class="feat"><h3>Ваш диск, ваші правила</h3><p>Версії, моди, світи й ресурспаки лежать у папці, яку оберете ви, наприклад на D:. Перенесення з перевіркою кожного файла.</p></div>
+        <div class="feat"><h3>Моди, ресурспаки, скіни</h3><p>Керування модами та ресурспаками, тривимірний перегляд скіна, збережений список серверів.</p></div>
+        <div class="feat"><h3>Теми та мови</h3><p>Зима, рідке скло й класична тема. Українська, англійська, російська та італійська мови.</p></div>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Встановлення за хвилину</h2>
+      <ol class="steps">
+        <li><b>Завантажте</b><span>Файл MyLauncher_Setup.exe, приблизно 17 МБ.</span></li>
+        <li><b>Запустіть</b><span>За замовчуванням програма стає в Program Files, а на першому кроці ви обираєте папку для ігрових даних.</span></li>
+        <li><b>Грайте</b><span>Введіть нікнейм, оберіть версію й натисніть «Запустити Minecraft».</span></li>
+      </ol>
+    </section>
+
+    <section id="faq">
+      <h2>Питання</h2>
+      <details><summary>Чому Windows показує попередження?</summary><p>Інсталятор поки не має цифрового підпису видавця, тому SmartScreen може написати «Windows захистила ваш ПК». Натисніть «Докладніше», потім «Все одно виконати».</p></details>
+      <details><summary>Що буде зі світами, якщо видалити лаунчер?</summary><p>Нічого. Програма та ігрові дані незалежні: видалення чи оновлення лаунчера не чіпає світи, моди, ресурспаки й акаунти.</p></details>
+      <details><summary>Як працюють друзі?</summary><p>Лаунчери друзів обмінюються статусом через невеликий сервер. Ви додаєте друга за його кодом, і статус бачать лише ті, хто додав один одного. Приєднатися можна до серверів, до одиночних світів ні.</p></details>
+      <details><summary>Паролі зберігаються?</summary><p>Ні. Для Microsoft і Ely.by зберігається лише токен, захищений засобами Windows.</p></details>
+      <details><summary>Лаунчер пов'язаний з Mojang чи Microsoft?</summary><p>Ні, це незалежний проєкт. Minecraft є торговою маркою Mojang AB.</p></details>
+    </section>
+
+    <section>
+      <div class="cta">
+        <h2>Готові грати?</h2>
+        <a class="btn" id="dl2" href="https://github.com/OWNER/REPO/releases/latest/download/MyLauncher_Setup.exe">Завантажити MyLauncher 2.2.0</a>
+        <span class="meta">Усі версії та список змін: <a id="rel" href="https://github.com/OWNER/REPO/releases" style="color:var(--accent)">сторінка релізів</a></span>
+      </div>
+    </section>
+  </main>
+
+  <footer><span>MyLauncher 2.2.0</span><span>Minecraft є торговою маркою Mojang AB. Проєкт не пов'язаний з Mojang і Microsoft.</span></footer>
+</div>
+
+<script>
+  // Замініть на ваш репозиторій у GitHub (власник/назва): кнопки «Завантажити» оновляться самі.
+  var REPO = "OWNER/REPO";
+  if (REPO.indexOf("/") > 0 && REPO !== "OWNER/REPO") {
+    var base = "https://github.com/" + REPO + "/releases";
+    ["dl", "dl2"].forEach(function (id) { document.getElementById(id).href = base + "/latest/download/MyLauncher_Setup.exe"; });
+    document.getElementById("rel").href = base;
+  }
+</script>

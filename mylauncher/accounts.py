@@ -21,6 +21,19 @@ MS_PORT = 28562
 MS_REDIRECT = f"http://localhost:{MS_PORT}/callback"
 
 
+def valid_nick(name: str) -> bool:
+    """Нік у Minecraft: 3-16 символів, латиниця, цифри, підкреслення."""
+    return 3 <= len(name) <= 16 and all(c.isascii() and (c.isalnum() or c == "_") for c in name)
+
+
+def offline_uuid(name: str) -> str:
+    """UUID, який ванільний клієнт/сервер у offline-режимі рахує для нікнейму (UUID v3 від "OfflinePlayer:<name>")."""
+    digest = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode("utf-8")).digest())
+    digest[6] = (digest[6] & 0x0F) | 0x30
+    digest[8] = (digest[8] & 0x3F) | 0x80
+    return str(uuid.UUID(bytes=bytes(digest)))
+
+
 class AuthError(Exception):
     """code: 2fa, credentials, cancelled, no_client_id, not_permitted, no_game, expired, other."""
 
@@ -96,6 +109,20 @@ class AccountStore:
         self.active = key
         self.save()
         return acc
+
+    def add_offline(self, name: str, uid: str, source: str = "", activate: bool = False) -> tuple[dict, bool]:
+        """Офлайн-акаунт (нікнейм без входу). Повертає (акаунт, чи створено новий). Дублікатів не буває."""
+        key = f"offline:{name.lower()}"
+        acc = self.get(key)
+        created = acc is None
+        if created:
+            acc = {"key": key, "type": "offline", "name": name, "uuid": uid, "secret": "", "source": source}
+            self.accounts.append(acc)
+        if activate:
+            self.active = key
+        if created or activate:
+            self.save()
+        return acc, created
 
     def secret(self, acc: dict) -> dict:
         return self._session.get(acc["key"]) or unseal(acc.get("secret", ""))
@@ -276,6 +303,8 @@ def launch_identity(store: AccountStore, game_dir: Path, client_id: str) -> dict
     acc = store.get()
     if acc is None:
         return None
+    if acc["type"] == "offline":
+        return {"username": acc["name"], "uuid": acc["uuid"], "token": "0", "jvm": []}
     if acc["type"] == "ely":
         token = ely_session(store, acc)
         jar = ensure_injector(game_dir)

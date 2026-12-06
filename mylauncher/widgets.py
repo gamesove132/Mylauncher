@@ -11,19 +11,76 @@ CHIP_NAMES = {"all": "Усі", "installed": "Встановлені", "release":
               "forge": "Forge", "fabric": "Fabric", "neoforge": "NeoForge", "quilt": "Quilt", "old": "Старі"}
 
 
-def dark_titlebar(win) -> None:
-    """Темний заголовок вікна у Windows 10/11."""
+def _hex_colorref(color: str) -> int:
+    c = color.lstrip("#")
+    r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+    return r | (g << 8) | (b << 16)
+
+
+def _hwnd(win):
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    user32.GetParent.restype = ctypes.c_void_p
+    user32.GetParent.argtypes = [ctypes.c_void_p]
+    return user32.GetParent(win.winfo_id()) or win.winfo_id()
+
+
+def dark_titlebar(win, caption: str = "#0c1424", text: str = "#e8eefc") -> None:
+    """Темний заголовок вікна у Windows 10/11 (на Windows 11 ще й колір смуги) і примусове перемалювання рамки."""
     if not sys.platform.startswith("win"):
         return
     try:
         import ctypes
 
         win.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
-        value = ctypes.c_int(1)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(value), 4)
+        user32, dwm = ctypes.windll.user32, ctypes.windll.dwmapi
+        hwnd = _hwnd(win)
+        one = ctypes.c_int(1)
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE: Windows 10 2004+ / ранні збірки
+            if dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), attr, ctypes.byref(one), 4) == 0:
+                break
+        for attr, color in ((35, caption), (36, text), (34, caption)):  # колір смуги, тексту, рамки (Windows 11)
+            value = ctypes.c_int(_hex_colorref(color))
+            dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), attr, ctypes.byref(value), 4)
+        # NOMOVE | NOSIZE | NOZORDER | NOACTIVATE | FRAMECHANGED: без цього рамка лишається білою до перемальовування
+        user32.SetWindowPos(ctypes.c_void_p(hwnd), None, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004 | 0x0010 | 0x0020)
     except Exception:
         pass
+
+
+def set_window_icon(win, ico_path) -> None:
+    """Іконка в заголовку та на панелі завдань напряму через WM_SETICON (iconbitmap Tk часто дає стандартну)."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.LoadImageW.restype = ctypes.c_void_p
+        user32.LoadImageW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int,
+                                      ctypes.c_uint]
+        user32.SendMessageW.restype = ctypes.c_void_p
+        user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+        hwnd = _hwnd(win)
+        for which, metric in ((0, 49), (1, 11)):  # ICON_SMALL / SM_CXSMICON, ICON_BIG / SM_CXICON
+            size = user32.GetSystemMetrics(metric)
+            handle = user32.LoadImageW(None, str(ico_path), 1, size, size, 0x0010)  # IMAGE_ICON, LR_LOADFROMFILE
+            if handle:
+                user32.SendMessageW(hwnd, 0x0080, which, handle)  # WM_SETICON
+    except Exception:
+        pass
+
+
+def set_app_id(app_id: str = "MyLauncher.App") -> None:
+    """Окрема група на панелі завдань зі своєю іконкою (не іконка Python/Tk)."""
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+        except Exception:
+            pass
 
 
 def fade(win, start: float, end: float, done=None, animate=True) -> None:

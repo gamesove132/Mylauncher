@@ -17,18 +17,19 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
 
 import minecraft_launcher_lib as mll
 
-from mylauncher import accounts, java_ext, servers, storage
+from mylauncher import accounts, friends, java_ext, servers, storage
 from mylauncher.i18n import LANGUAGES, resource, set_language, t
 from mylauncher.java_ext import LOADERS
 
 APP_NAME = "MyLauncher"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 VERSION_TYPES: dict = {}
 
 
@@ -166,22 +167,12 @@ def save_config(cfg: dict) -> None:
 
 def valid_username(name: str) -> bool:
     """Нік у Minecraft: 3-16 символів, латиниця, цифри, підкреслення."""
-    return (
-        3 <= len(name) <= 16
-        and all(c.isascii() and (c.isalnum() or c == "_") for c in name)
-    )
+    return accounts.valid_nick(name)
 
 
 def offline_uuid(name: str) -> str:
-    """
-    Той самий UUID, який ванільний клієнт/сервер у offline-режимі
-    рахує для нікнейму (UUID v3 від "OfflinePlayer:<name>").
-    Завдяки цьому інвентар і світ прив'язані до ніку стабільно.
-    """
-    digest = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode("utf-8")).digest())
-    digest[6] = (digest[6] & 0x0F) | 0x30  # версія 3
-    digest[8] = (digest[8] & 0x3F) | 0x80  # варіант RFC 4122
-    return str(uuid.UUID(bytes=bytes(digest)))
+    """Той самий UUID, який ванільний клієнт/сервер у offline-режимі рахує для нікнейму."""
+    return accounts.offline_uuid(name)
 
 
 def fetch_versions(show_snapshots: bool) -> list[str]:
@@ -942,6 +933,11 @@ def icon_image(name: str, size: int, color: str):
         d.line(P(2.5, 9.5, 21.5, 9.5), fill=col, width=lw)
         d.line(P(7, 4, 10, 9.5, 12, 21), fill=col, width=round(1.4 * u))
         d.line(P(17, 4, 14, 9.5, 12, 21), fill=col, width=round(1.4 * u))
+    elif name == "users":
+        d.ellipse(P(7, 4, 13, 10), outline=col, width=lw)
+        d.arc(P(3, 13, 17, 27), start=180, end=360, fill=col, width=lw)
+        d.ellipse(P(15, 6.5, 19.5, 11), outline=col, width=lw)
+        d.arc(P(14, 14, 23, 24), start=215, end=345, fill=col, width=lw)
     elif name == "check":
         d.line(P(5, 12.5, 10, 17.5, 19, 7), fill=col, width=round(2.4 * u), joint="curve")
     elif name == "undo":
@@ -979,7 +975,7 @@ def run_gui(selftest: bool = False) -> None:
     from tkinter import filedialog, messagebox
 
     from mylauncher.ui_pages import SKIN_MODELS, PagesMixin
-    from mylauncher.widgets import Dropdown, dark_titlebar
+    from mylauncher.widgets import Dropdown, dark_titlebar, set_app_id, set_window_icon
 
     if not PIL_OK:
         root = tk.Tk()
@@ -989,6 +985,7 @@ def run_gui(selftest: bool = False) -> None:
                              "(або запустіть Запуск.bat)")
         return
     storage.init()  # міграція з 2.0 і читання шляху до папки гри
+    set_app_id()
 
     def friendly_error(e: Exception, what: str) -> str:
         mod = type(e).__module__
@@ -1000,8 +997,8 @@ def run_gui(selftest: bool = False) -> None:
     class App(PagesMixin, tk.Tk):
         PAGES = {"java": [("home", "Головна", "home"), ("mods", "Моди", "mods"), ("packs", "Ресурспаки", "packs"),
                           ("skins", "Скіни", "image"), ("servers", "Сервери", "list"),
-                          ("accounts", "Акаунти", "gem"), ("settings", "Налаштування", "settings"),
-                          ("storage", "Сховище", "folder"), ("about", "Про програму", "info")],
+                          ("accounts", "Акаунти", "gem"), ("friends", "Друзі", "users"),
+                          ("settings", "Налаштування", "settings"), ("storage", "Сховище", "folder"), ("about", "Про програму", "info")],
                  "bedrock": [("bhome", "Головна", "home"), ("bpacks", "Пакунки", "packs"),
                              ("servers", "Сервери", "list"), ("accounts", "Акаунти", "gem"),
                              ("settings", "Налаштування", "settings"), ("storage", "Сховище", "folder"),
@@ -1037,10 +1034,16 @@ def run_gui(selftest: bool = False) -> None:
             set_language(self.cfg["language"])
             self.accounts = accounts.AccountStore(self.game_dir)
             self.server_list = servers.load(self.game_dir)
+            self.friends = friends.FriendsClient(self.game_dir)
             self.server_status = ""
             self.pending_server = None
             self.login_busy = False
             self.game_proc = None
+            self.game_state = friends.GameState()
+            self.friend_data: dict = {}
+            self.friend_error = ""
+            self.friend_status = ""
+            self.friend_service = None
             self.transfer_cancel = None
             self.transfer_text = ""
             self.storage_stats: dict = {}
@@ -1069,6 +1072,8 @@ def run_gui(selftest: bool = False) -> None:
             self._anim_job = None
             self._resize_job = None
             self._snow_job = None
+            self._moving_until = 0.0
+            self._last_geo = None
             self._flakes: list = []
             self._bg_pil = None
             self._bg_photo = None
@@ -1084,15 +1089,18 @@ def run_gui(selftest: bool = False) -> None:
             self._style_widgets()
 
             self.canvas.bind("<Configure>", self._on_resize)
+            self.bind("<Configure>", self._on_window_configure, add="+")
             self.protocol("WM_DELETE_WINDOW", self._on_close)
             self.after(120, self._poll)
             self.after(600, self._tick_ram)
             self._reload_versions()
             self._refresh_lists()
-            self.after(200, lambda: dark_titlebar(self))
+            for ms in (60, 400, 1500):  # рамка та іконка застосовуються, коли вікно вже показане
+                self.after(ms, self._apply_chrome)
             if self.cfg.get("edition") == "bedrock":
                 self.after(300, self._detect_bedrock)
             self.after(700, self._check_storage_available)
+            self.after(1200, self._friends_start)
 
         def report_callback_exception(self, exc, val, tb):
             import traceback
@@ -1112,6 +1120,11 @@ def run_gui(selftest: bool = False) -> None:
             self.var_lang = tk.StringVar(value=LANGUAGES[c["language"]])
             self.var_model = tk.StringVar(value=SKIN_MODELS.get(c.get("skin_model"), SKIN_MODELS["classic"]))
             self.var_client_id = tk.StringVar(value=c.get("ms_client_id", ""))
+            self.var_new_nick = tk.StringVar()
+            self.var_fr_server = tk.StringVar(value=self.friends.server)
+            self.var_fr_name = tk.StringVar(value=c["username"])
+            self.var_fr_code = tk.StringVar()
+            self.var_fr_share = tk.BooleanVar(value=bool(self.friends.data["share_server"]))
             self.var_srv_name = tk.StringVar()
             self.var_srv_addr = tk.StringVar()
             self.var_srv_edition = tk.StringVar(value="Java")
@@ -1124,6 +1137,7 @@ def run_gui(selftest: bool = False) -> None:
             self.var_bg = tk.StringVar(value=c.get("custom_bg", ""))
             for v in (self.var_name, self.var_version):
                 v.trace_add("write", lambda *_: self._refresh_status())
+            self.var_name.trace_add("write", lambda *_: self._on_nick_edited())
             self.var_lang.trace_add("write", lambda *_: self.after(10, self._on_language))
             self.var_model.trace_add("write", lambda *_: self.after(10, self._on_choice))
             self.var_bedrock.trace_add("write", lambda *_: self.after(10, self._on_choice))
@@ -1137,6 +1151,10 @@ def run_gui(selftest: bool = False) -> None:
             self.ent_skin = tk.Entry(c, textvariable=self.var_skin, **ek)
             self.ent_bg = tk.Entry(c, textvariable=self.var_bg, **ek)
             self.ent_client = tk.Entry(c, textvariable=self.var_client_id, **ek)
+            self.ent_new_nick = tk.Entry(c, textvariable=self.var_new_nick, **ek)
+            self.ent_fr_server = tk.Entry(c, textvariable=self.var_fr_server, **ek)
+            self.ent_fr_name = tk.Entry(c, textvariable=self.var_fr_name, **ek)
+            self.ent_fr_code = tk.Entry(c, textvariable=self.var_fr_code, **ek)
             self.ent_srv_name = tk.Entry(c, textvariable=self.var_srv_name, **ek)
             self.ent_srv_addr = tk.Entry(c, textvariable=self.var_srv_addr, **ek)
 
@@ -1165,7 +1183,10 @@ def run_gui(selftest: bool = False) -> None:
             self.lst_packs = tk.Listbox(c, **lk)
             self.lst_accounts = tk.Listbox(c, exportselection=False, **lk)
             self.lst_servers = tk.Listbox(c, exportselection=False, **lk)
+            self.lst_friends = tk.Listbox(c, exportselection=False, **lk)
+            self.lst_friends.bind("<<ListboxSelect>>", self._on_friend_select)
             self._entries = [self.ent_nick, self.ent_java, self.ent_skin, self.ent_bg, self.ent_client,
+                             self.ent_new_nick, self.ent_fr_server, self.ent_fr_name, self.ent_fr_code,
                              self.ent_srv_name, self.ent_srv_addr]
             self._combos = [self.cmb_version, self.cmb_jvm, self.cmb_lang, self.cmb_model, self.cmb_srv_edition,
                             self.cmb_bedrock]
@@ -1177,7 +1198,8 @@ def run_gui(selftest: bool = False) -> None:
                 e.config(bg=p["field"], fg=p["fg"], insertbackground=p["fg"],
                          selectbackground=p["accent"], selectforeground=p["accent_fg"],
                          disabledbackground=p["field"], readonlybackground=p["field"])
-            for w in (self.txt_procs, self.lst_mods, self.lst_packs, self.lst_accounts, self.lst_servers):
+            for w in (self.txt_procs, self.lst_mods, self.lst_packs, self.lst_accounts, self.lst_servers,
+                      self.lst_friends):
                 w.config(bg=p["field"], fg=p["fg"], selectbackground=p["logo"][0], selectforeground=p["accent_fg"])
             for cb in self._combos:
                 cb.restyle()
@@ -1427,7 +1449,26 @@ def run_gui(selftest: bool = False) -> None:
             self._bg_photo = ImageTk.PhotoImage(img)
             self.canvas.itemconfig(self.bg_item, image=self._bg_photo)
 
+        def _all_version_ids(self) -> set:
+            """Усі відомі версії: офіційний список (з'являється після завантаження) плюс встановлені."""
+            return set(VERSION_TYPES) | set(self.cmb_version.items) | set(self.cmb_version.installed)
+
+        def _apply_chrome(self):
+            dark_titlebar(self)
+            set_window_icon(self, resource("assets", "mylauncher.ico"))
+
+        def _on_window_configure(self, e):
+            """Перетягування вікна: розмір той самий, змінилась позиція. На цей час ставимо анімацію на паузу."""
+            if e.widget is not self:
+                return
+            geo = (e.x, e.y, e.width, e.height)
+            last, self._last_geo = self._last_geo, geo
+            if last and last[2:] == geo[2:] and last[:2] != geo[:2]:
+                self._moving_until = time.monotonic() + 0.3
+
         def _on_resize(self, _e=None):
+            if (self.canvas.winfo_width(), self.canvas.winfo_height()) == self._size and not self._resize_job:
+                return  # розмір не змінився (наприклад, вікно лише переміщують)
             if self._resize_job:
                 self.after_cancel(self._resize_job)
             self._resize_job = self.after(90, self._relayout)
@@ -1486,23 +1527,33 @@ def run_gui(selftest: bool = False) -> None:
                 for _ in range(46):
                     x, y, r = rnd.randint(0, w), rnd.randint(0, h), rnd.choice((2, 2, 3, 3, 4))
                     i = self.canvas.create_oval(x - r, y - r, x + r, y + r, fill="#ffffff", outline="", tags="flake")
-                    self._flakes.append((i, rnd.uniform(0.9, 2.3), rnd.uniform(-0.5, 0.5), rnd.uniform(0, 6.28)))
+                    # [id, швидкість вниз, швидкість убік, x, y, радіус]: позиції рахуємо тут, без запитів до canvas
+                    self._flakes.append([i, rnd.uniform(0.9, 2.3), rnd.uniform(-0.5, 0.5), x, y, r])
                 self.canvas.tag_raise("flake", "bg")
                 self.canvas.tag_lower("flake", "ui")
                 self._snow_job = self.after(60, self._snow_tick)
 
         def _snow_tick(self):
+            # під час перетягування вікна та в згорнутому стані не рухаємо сніг: це і є причина ривків
+            if time.monotonic() < self._moving_until or self.state() == "iconic":
+                self._snow_job = self.after(80, self._snow_tick)
+                return
             w, h = self._size
-            c = self.canvas
-            for i, vy, vx, ph in self._flakes:
-                c.move(i, vx, vy)
-                x1, y1, x2, _y2 = c.coords(i)
-                if y1 > h:
-                    c.move(i, 0, -h - 14)
-                if x2 < 0:
-                    c.move(i, w, 0)
-                elif x1 > w:
-                    c.move(i, -w, 0)
+            move = self.canvas.move
+            for f in self._flakes:
+                dx, dy = f[2], f[1]
+                f[3] += dx
+                f[4] += dy
+                if f[4] - f[5] > h:
+                    dy -= h + 14
+                    f[4] -= h + 14
+                if f[3] + f[5] < 0:
+                    dx += w
+                    f[3] += w
+                elif f[3] - f[5] > w:
+                    dx -= w
+                    f[3] -= w
+                move(f[0], dx, dy)
             self._snow_job = self.after(60, self._snow_tick)
 
         def _snow_stop(self):
@@ -1707,7 +1758,7 @@ def run_gui(selftest: bool = False) -> None:
             fy += ps - 4
             self.toggle(fx, fy + 4, t("Показувати снапшоти"), self.var_snap, self._reload_versions, iw)
             acc = self.accounts.get()
-            who = f"{acc['name']} ({'Microsoft' if acc['type'] == 'microsoft' else 'Ely.by'})" if acc else t("офлайн (за нікнеймом)")
+            who = f"{acc['name']} ({self._account_kind(acc)})" if acc else t("офлайн (за нікнеймом)")
             self.T(fx, fy + 38, t("Вхід: {who}", who=who), 9, False, pal["muted"], width=iw)
 
             # права картка
@@ -1860,21 +1911,9 @@ def run_gui(selftest: bool = False) -> None:
             self.card(x0, top, W, 320, "MyLauncher " + APP_VERSION)
             ix = x0 + 18
             total, _free = ram_status()
-            try:
-                import PIL
-                pil_v = PIL.__version__
-            except Exception:
-                pil_v = "?"
-            try:
-                import importlib.metadata as md
-                lib_v = md.version("minecraft-launcher-lib")
-            except Exception:
-                lib_v = "?"
             ram = (t("{total} ГБ всього, грі можна віддати до {max} ГБ", total=f"{total:.1f}", max=self.max_ram)
                    if total else t("невідомо"))
-            rows = [(t("Папка гри"), str(default_game_dir())), (t("Оперативна пам'ять"), ram),
-                    (t("Бібліотеки"), f"minecraft-launcher-lib {lib_v}, Pillow {pil_v}"),
-                    ("Python", sys.version.split()[0])]
+            rows = [(t("Папка гри"), str(default_game_dir())), (t("Оперативна пам'ять"), ram)]
             yy = top + 48
             for k, v in rows:
                 self.T(ix, yy, k, 9, False, pal["muted"])
@@ -2242,7 +2281,8 @@ def run_gui(selftest: bool = False) -> None:
                         self.msgs.put(("log", t("Увімкнено легку графіку (Баланс). Відкат: Налаштування, Оптимізація.")))
                     elif not cfg.get("auto_opt_done"):
                         self.msgs.put(("cfg_update", {"auto_opt_done": True}))
-                    offline = self.accounts.get() is None
+                    acc_now = self.accounts.get()
+                    offline = acc_now is None or acc_now["type"] == "offline"
                     apply_skin(cfg if offline else dict(cfg, skin_path=""))
                     if offline and cfg.get("skin_path"):
                         self.msgs.put(("log", t("Скін підключено.")))
@@ -2264,7 +2304,7 @@ def run_gui(selftest: bool = False) -> None:
                         flags |= 0x00000080  # HIGH_PRIORITY_CLASS
                 kwargs = {"creationflags": flags} if flags else {}
 
-                if cfg.get("close_on_launch", True):
+                if cfg.get("close_on_launch", True) and not self.friends.enabled:  # друзі бачать гру, поки лаунчер відкритий
                     if sys.platform.startswith("win"):
                         kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000008  # DETACHED_PROCESS
                     subprocess.Popen(cmd, cwd=game_dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -2275,10 +2315,16 @@ def run_gui(selftest: bool = False) -> None:
                 proc = subprocess.Popen(cmd, cwd=game_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         stdin=subprocess.DEVNULL, text=True, errors="replace", **kwargs)
                 self.game_proc = proc
+                self.game_state.start(cfg["version"], server)
+                self._friends_wake()
                 self.msgs.put(("status", t("Гра запущена")))
                 for line in proc.stdout:  # type: ignore[union-attr]
                     self.msgs.put(("log", line.rstrip()))
+                    if self.game_state.feed(line):
+                        self._friends_wake()
                 code = proc.wait()
+                self.game_state.stop()
+                self._friends_wake()
                 self.msgs.put(("log", t("Гру закрито (код {code}).", code=code)))
                 if code != 0:
                     self.msgs.put(("error", t("Гра завершилась з кодом {code}. Деталі дивіться в журналі.", code=code)))
@@ -2335,6 +2381,14 @@ def run_gui(selftest: bool = False) -> None:
 
         def _on_close(self):
             self.closing = True
+            try:
+                if self.friends.enabled:
+                    self._friends_stop()
+                    t_off = threading.Thread(target=self.friends.offline, daemon=True)
+                    t_off.start()
+                    t_off.join(1.5)
+            except Exception:
+                pass
             try:
                 self._snow_stop()
                 cfg = self._collect_silent()

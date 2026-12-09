@@ -24,12 +24,12 @@ from pathlib import Path
 
 import minecraft_launcher_lib as mll
 
-from mylauncher import accounts, friends, java_ext, servers, storage
+from mylauncher import accounts, friends, java_ext, panorama, servers, storage
 from mylauncher.i18n import LANGUAGES, resource, set_language, t
 from mylauncher.java_ext import LOADERS
 
 APP_NAME = "MyLauncher"
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
 VERSION_TYPES: dict = {}
 
 
@@ -634,6 +634,36 @@ THEMES = {
         btn=_styles("#f1ecde", "#8d856f", (95, 184, 58, 255), (62, 138, 40, 255), "#0d1a06",
                     None, 0.0, 0.0, (92, 70, 46, 255), (36, 28, 18, 255), bevel=True, acc_border=(24, 56, 12, 255)),
     ),
+    "aero": dict(
+        name="Аеро", sub="Скляні панелі, як у Windows 7", icon="window", scene="aero",
+        fg="#ffffff", muted="#cfe6fa", accent="#56b8ff", accent_fg="#ffffff", field="#1b5390",
+        ok="#9af0b8", warn="#ffe08a", err="#ffb4b4",
+        card=(255, 255, 255, 30), card_border=(255, 255, 255, 95), track=(255, 255, 255, 60),
+        nav_active=(120, 200, 255, 72), nav_border=(200, 235, 255, 210), logo=("#7fd0ff", "#2a8be0"),
+        panel=dict(blur=22, tint=(24, 86, 150), tint_a=0.40, border=(255, 255, 255, 200), gloss=0.34, shadow=0.45),
+        btn=_styles("#ffffff", "#b8d6f0", (86, 184, 255, 255), (28, 120, 210, 255), "#ffffff",
+                    (110, 200, 255), 0.35, 0.80, (255, 255, 255, 44), (255, 255, 255, 135), acc_border=(214, 240, 255, 255)),
+    ),
+    "autumn": dict(
+        name="Осінь", sub="Теплий вечір і падаюче листя", icon="leaf", scene="autumn",
+        fg="#fff4e6", muted="#e0c3a3", accent="#ff9a3c", accent_fg="#2a1204", field="#3a2212",
+        ok="#b4e68a", warn="#ffd166", err="#ffb0a8",
+        card=(255, 220, 180, 24), card_border=(255, 190, 120, 75), track=(255, 220, 180, 48),
+        nav_active=(255, 150, 60, 62), nav_border=(255, 175, 100, 175), logo=("#ff9a3c", "#d9531e"),
+        panel=dict(blur=10, tint=(44, 22, 10), tint_a=0.62, border=(255, 170, 90, 150), gloss=0.06, shadow=0.50),
+        btn=_styles("#fff4e6", "#c2a283", (255, 154, 60, 255), (217, 83, 30, 255), "#2a1204",
+                    (255, 140, 60), 0.30, 0.80, (255, 220, 180, 32), (255, 190, 120, 105), acc_border=(255, 218, 176, 215)),
+    ),
+    "minecraft": dict(
+        name="Майнкрафт", sub="Фон із меню вибраної версії гри", icon="image", scene="classic",
+        fg="#ffffff", muted="#c4c4c4", accent="#7ccf4b", accent_fg="#10200a", field="#2b2b2b",
+        ok="#86d65a", warn="#ffd54a", err="#ff8a80",
+        card=(0, 0, 0, 100), card_border=(255, 255, 255, 50), track=(0, 0, 0, 125),
+        nav_active=(124, 207, 75, 72), nav_border=(124, 207, 75, 195), logo=("#7ccf4b", "#4a9a2e"),
+        panel=dict(blur=12, tint=(14, 14, 18), tint_a=0.62, border=(255, 255, 255, 80), gloss=0.0, shadow=0.50),
+        btn=_styles("#ffffff", "#a6a6a6", (124, 207, 75, 255), (74, 154, 46, 255), "#10200a",
+                    None, 0.0, 0.0, (112, 112, 112, 255), (34, 34, 34, 255), bevel=True, acc_border=(24, 56, 12, 255)),
+    ),
 }
 DEFAULT_THEME = "winter"
 
@@ -750,6 +780,77 @@ def voxel_scene(kind: str, w: int, h: int):
         if rng.random() < 0.13:
             _tree(d, rng, i * t, ys[i], t, winter)
     return img
+
+
+_AUTUMN_LEAVES = ((218, 98, 34), (236, 146, 42), (190, 62, 38), (238, 190, 60))
+
+
+def _autumn_tree(d, rng, x, ground, t):
+    for r in range(1, 4):
+        _tile(d, rng, x, ground - r * t, t, (104, 74, 46))
+    for rr_, width in ((4, 5), (5, 5), (6, 3)):
+        for c in range(width):
+            _tile(d, rng, x + (c - width // 2) * t, ground - rr_ * t, t, rng.choice(_AUTUMN_LEAVES))
+
+
+def autumn_scene(w: int, h: int):
+    """Фон теми «Осінь»: вечірнє небо, низьке сонце, блокові пагорби з помаранчевим листям. Малюється кодом."""
+    rng = random.Random(11)
+    u = max(12, h // 32)
+    img = sky_gradient(w, h, ["#2c1d46", "#9b4566", "#ee8a4c", "#ffd08e"])
+    d = ImageDraw.Draw(img)
+    for _ in range(int(w * h / 14000)):
+        x, y = rng.randint(0, w), rng.randint(0, int(h * 0.22))
+        d.rectangle([x, y, x + 1, y + 1], fill=(255, 235, 220))
+    cx, cy, s = int(w * 0.30), int(h * 0.36), int(u * 3)
+    halo = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(halo).ellipse([cx - s * 2, cy - s * 2, cx + s * 3, cy + s * 3], fill=(255, 190, 110, 130))
+    halo = halo.filter(ImageFilter.GaussianBlur(u * 2.2))
+    img.paste(halo.convert("RGB"), (0, 0), halo.getchannel("A"))
+    d = ImageDraw.Draw(img)
+    d.rectangle([cx, cy, cx + s, cy + s], fill=(255, 226, 150))
+    cl = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(cl)
+    for _ in range(4):
+        x, y = rng.randint(0, w), rng.randint(int(h * 0.10), int(h * 0.30))
+        for row in range(2):
+            for c in range(rng.randint(3, 6)):
+                cd.rectangle([x + c * u + row * u // 2, y + row * u, x + (c + 1) * u + row * u // 2 - 1, y + (row + 1) * u - 1],
+                             fill=(255, 196, 160, 120))
+    img.paste(cl.convert("RGB"), (0, 0), cl.getchannel("A"))
+    d = ImageDraw.Draw(img)
+    layers = [(0.58, 4, (150, 86, 64), (120, 66, 52), (92, 54, 44)),
+              (0.69, 3, (214, 120, 40), (130, 84, 50), (96, 66, 44)),
+              (0.81, 2, (200, 92, 32), (126, 86, 52), (104, 104, 104))]
+    ys = []
+    for ratio, amp, top, body, deep in layers:
+        ys = _hills(d, rng, w, h, u, int(h * ratio), amp, top, body, deep)
+    for i in range(3, len(ys) - 3):
+        if rng.random() < 0.14:
+            _autumn_tree(d, rng, i * u, ys[i], u)
+    return img
+
+
+def aero_scene(w: int, h: int):
+    """Фон теми «Аеро»: синьо-блакитний градієнт, м'які світлі плями та діагональні промені, як у Windows 7."""
+    base = sky_gradient(w, h, ["#06316b", "#1769c4", "#3fa6e8", "#9fdcf6"])
+    sw, sh = max(8, w // 4), max(8, h // 4)
+    layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    for fx, fy, fr, col in ((0.18, 0.25, 0.30, (120, 225, 255, 190)), (0.82, 0.18, 0.34, (255, 255, 255, 120)),
+                            (0.60, 0.85, 0.40, (60, 200, 190, 170)), (0.35, 0.70, 0.22, (140, 170, 255, 150))):
+        r = fr * min(sw, sh) * 1.3
+        ld.ellipse([fx * sw - r, fy * sh - r, fx * sw + r, fy * sh + r], fill=col)
+    layer = layer.filter(ImageFilter.GaussianBlur(max(4, sw // 9))).resize((w, h), _RES.BILINEAR)
+    base.paste(layer.convert("RGB"), (0, 0), layer.getchannel("A"))
+    rays = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    rd = ImageDraw.Draw(rays)
+    for x0, wd, a in ((0.05, 0.10, 34), (0.30, 0.05, 24), (0.52, 0.14, 30), (0.78, 0.07, 26)):
+        xa, xb, run = int(w * x0), int(w * (x0 + wd)), int(w * 0.45)
+        rd.polygon([(xa, 0), (xb, 0), (xb - run, h), (xa - run, h)], fill=(255, 255, 255, a))
+    rays = rays.filter(ImageFilter.GaussianBlur(max(3, w // 90)))
+    base.paste(rays.convert("RGB"), (0, 0), rays.getchannel("A"))
+    return base
 
 
 def glass_scene(w: int, h: int):
@@ -928,6 +1029,13 @@ def icon_image(name: str, size: int, color: str):
                 for side in (-1, 1):
                     a2 = a + side * math.radians(55)
                     d.line(P(bx, by, bx + sgn * 2.8 * math.cos(a2), by + sgn * 2.8 * math.sin(a2)), fill=col, width=round(1.4 * u))
+    elif name == "leaf":
+        d.line(P(5, 19, 8.5, 12, 13, 7.5, 19, 5, 18, 11, 14, 16, 8.5, 18.2, 5, 19), fill=col, width=lw, joint="curve")
+        d.line(P(5, 19, 14, 10), fill=col, width=round(1.4 * u))
+    elif name == "window":
+        d.line(P(3.5, 4.5, 20.5, 4.5, 20.5, 19.5, 3.5, 19.5, 3.5, 4.5), fill=col, width=lw, joint="curve")
+        d.line(P(12, 4.5, 12, 19.5), fill=col, width=round(1.4 * u))
+        d.line(P(3.5, 12, 20.5, 12), fill=col, width=round(1.4 * u))
     elif name == "gem":
         d.line(P(7, 4, 17, 4, 21.5, 9.5, 12, 21, 2.5, 9.5, 7, 4), fill=col, width=lw, joint="curve")
         d.line(P(2.5, 9.5, 21.5, 9.5), fill=col, width=lw)
@@ -1066,6 +1174,9 @@ def run_gui(selftest: bool = False) -> None:
             self._cache: dict = {}
             self._bgcache: dict = {}
             self._scenes: dict = {}
+            self._strips: dict = {}      # панорами з клієнтів версій (для теми «Майнкрафт»)
+            self._bg_job = None
+            self._heavy_ok: set = set()  # вимогливі версії, про які вже попередили в цьому сеансі
             self._fonts: dict = {}
             self._hov: list = []
             self._n = itertools.count()
@@ -1137,6 +1248,7 @@ def run_gui(selftest: bool = False) -> None:
             self.var_bg = tk.StringVar(value=c.get("custom_bg", ""))
             for v in (self.var_name, self.var_version):
                 v.trace_add("write", lambda *_: self._refresh_status())
+            self.var_version.trace_add("write", lambda *_: self._on_version_bg())
             self.var_name.trace_add("write", lambda *_: self._on_nick_edited())
             self.var_lang.trace_add("write", lambda *_: self.after(10, self._on_language))
             self.var_model.trace_add("write", lambda *_: self.after(10, self._on_choice))
@@ -1168,6 +1280,10 @@ def run_gui(selftest: bool = False) -> None:
             self.cmb_jvm = drop(self.var_jvm)
             self.cmb_lang = drop(self.var_lang)
             self.cmb_lang.set_items(LANGUAGES.values())
+            self.var_theme = tk.StringVar(value=t(THEMES[self.theme_key]["name"]))
+            self.cmb_theme = drop(self.var_theme)
+            self.cmb_theme.set_items([t(th["name"]) for th in THEMES.values()])
+            self.var_theme.trace_add("write", lambda *_: self.after(10, self._on_theme_pick))
             self.cmb_model = drop(self.var_model)
             self.cmb_model.set_items(SKIN_MODELS.values())
             self.cmb_srv_edition = drop(self.var_srv_edition)
@@ -1188,7 +1304,7 @@ def run_gui(selftest: bool = False) -> None:
             self._entries = [self.ent_nick, self.ent_java, self.ent_skin, self.ent_bg, self.ent_client,
                              self.ent_new_nick, self.ent_fr_server, self.ent_fr_name, self.ent_fr_code,
                              self.ent_srv_name, self.ent_srv_addr]
-            self._combos = [self.cmb_version, self.cmb_jvm, self.cmb_lang, self.cmb_model, self.cmb_srv_edition,
+            self._combos = [self.cmb_version, self.cmb_jvm, self.cmb_lang, self.cmb_theme, self.cmb_model, self.cmb_srv_edition,
                             self.cmb_bedrock]
             self.cmb_jvm.set_items([t(v[0]) for v in JVM_PROFILES.values()])
 
@@ -1411,8 +1527,28 @@ def run_gui(selftest: bool = False) -> None:
             sb = max(206, min(244, int(w * 0.21)))
             return dict(m=m, sidebar=(m, m, m + sb, h - m), content=(m * 2 + sb, m, w - m, h - m))
 
+        def _scene_token(self, key):
+            """Що, крім самої теми, змінює фон: власний файл («Рідке скло») або версія гри («Майнкрафт»)."""
+            if key == "glass":
+                return self.var_bg.get().strip()
+            if key == "minecraft":
+                v = self.var_version.get()
+                return (v, panorama.client_jar(self.game_dir, v) is not None)
+            return ""
+
+        def _panorama_scene(self, w, h):
+            v = self.var_version.get()
+            strip = self._strips.get(v)
+            if strip is None:
+                strip = panorama.load_strip(self.game_dir, v)
+                if strip is not None:
+                    if len(self._strips) > 4:
+                        self._strips.clear()
+                    self._strips[v] = strip
+            return panorama.fit(strip, w, h) if strip is not None else voxel_scene("classic", w, h)
+
         def _scene(self, key, w, h):
-            ck = (key, w, h, self.var_bg.get().strip() if key == "glass" else "")
+            ck = (key, w, h, self._scene_token(key))
             if ck in self._scenes:
                 return self._scenes[ck]
             if key == "glass":
@@ -1425,6 +1561,12 @@ def run_gui(selftest: bool = False) -> None:
                         img = None
                 if img is None:
                     img = glass_scene(w, h)
+            elif key == "autumn":
+                img = autumn_scene(w, h)
+            elif key == "aero":
+                img = aero_scene(w, h)
+            elif key == "minecraft":
+                img = self._panorama_scene(w, h)
             else:
                 img = voxel_scene(THEMES[key]["scene"], w, h)
             if len(self._scenes) > 8:
@@ -1433,7 +1575,7 @@ def run_gui(selftest: bool = False) -> None:
             return img
 
         def _compose_bg(self, key, w, h):
-            ck = (key, w, h, self.var_bg.get().strip() if key == "glass" else "")
+            ck = (key, w, h, self._scene_token(key))
             if ck in self._bgcache:
                 return self._bgcache[ck]
             g = self._geom(w, h)
@@ -1484,6 +1626,42 @@ def run_gui(selftest: bool = False) -> None:
             self._render_ui()
             self._snow_sync()
 
+        def _on_version_bg(self):
+            """Тема «Майнкрафт»: після зміни версії ставимо панораму з її меню (з коротким відкладенням)."""
+            if self.theme_key != "minecraft" or not getattr(self, "_size", (0, 0))[0]:
+                return
+            if self._bg_job:
+                self.after_cancel(self._bg_job)
+            self._bg_job = self.after(180, self._refresh_theme_bg)
+
+        def _refresh_theme_bg(self):
+            self._bg_job = None
+            if self.theme_key != "minecraft" or not self._size[0]:
+                return
+            if self._fading:
+                self._bg_job = self.after(120, self._refresh_theme_bg)
+                return
+            w, h = self._size
+            new, old = self._compose_bg("minecraft", w, h), self._bg_pil
+            if new is old:
+                return
+            if self.page == "home":
+                self._render_ui()  # мініатюра теми показує ту саму панораму
+            if not self.var_anim.get() or old is None or old.size != new.size:
+                self._bg_pil = new
+                self._show_bg(new)
+                return
+            self._fading = True
+            self._fade_step(0, "minecraft", old, new)
+
+        def _on_theme_pick(self):
+            key = next((k for k, th in THEMES.items() if t(th["name"]) == self.var_theme.get()), None)
+            if key and key != self.theme_key:
+                if self._fading:
+                    self.after(150, self._on_theme_pick)
+                    return
+                self._switch_theme(key)
+
         def _switch_theme(self, key):
             if key == self.theme_key or self._fading or not self._size[0]:
                 return
@@ -1511,6 +1689,8 @@ def run_gui(selftest: bool = False) -> None:
 
         def _set_theme(self, key):
             self.theme_key = key
+            if hasattr(self, "var_theme"):
+                self.var_theme.set(t(THEMES[key]["name"]))
             self.pal = THEMES[key]
             self.cfg["theme"] = key
             save_config(self.cfg)
@@ -1521,12 +1701,12 @@ def run_gui(selftest: bool = False) -> None:
         # ---- сніг ----
         def _snow_sync(self):
             self._snow_stop()
-            if self.theme_key == "winter" and self.var_anim.get() and self._size[0]:
+            if self.theme_key in ("winter", "autumn") and self.var_anim.get() and self._size[0]:
                 w, h = self._size
                 rnd = random.Random()
                 for _ in range(46):
                     x, y, r = rnd.randint(0, w), rnd.randint(0, h), rnd.choice((2, 2, 3, 3, 4))
-                    i = self.canvas.create_oval(x - r, y - r, x + r, y + r, fill="#ffffff", outline="", tags="flake")
+                    i = self.canvas.create_oval(x - r, y - r, x + r, y + r, fill=self._flake_color(), outline="", tags="flake")
                     # [id, швидкість вниз, швидкість убік, x, y, радіус]: позиції рахуємо тут, без запитів до canvas
                     self._flakes.append([i, rnd.uniform(0.9, 2.3), rnd.uniform(-0.5, 0.5), x, y, r])
                 self.canvas.tag_raise("flake", "bg")
@@ -1555,6 +1735,11 @@ def run_gui(selftest: bool = False) -> None:
                     f[3] -= w
                 move(f[0], dx, dy)
             self._snow_job = self.after(60, self._snow_tick)
+
+        def _flake_color(self):
+            if self.theme_key == "autumn":  # листя: помаранчеве, руде, жовте
+                return random.choice(("#f08a2c", "#d9531e", "#e8b030", "#b8431f"))
+            return "#ffffff"
 
         def _snow_stop(self):
             if self._snow_job:
@@ -1655,6 +1840,8 @@ def run_gui(selftest: bool = False) -> None:
             set_language(code)
             self.cmb_jvm.set_items([t(v[0]) for v in JVM_PROFILES.values()])
             self.var_jvm.set(t(JVM_PROFILES[jvm][0]))
+            self.cmb_theme.set_items([t(th["name"]) for th in THEMES.values()])
+            self.var_theme.set(t(THEMES[self.theme_key]["name"]))
             self.server_status = ""
             self._save_now()
             if self.log_win is not None:
@@ -1686,7 +1873,7 @@ def run_gui(selftest: bool = False) -> None:
             """Мініатюра теми для картки: сцена, мініатюра панелі, затемнення знизу, рамка та світіння."""
             th = THEMES[key]
             pad = 14
-            sk = ("thumb", key, w, h, active, round(t, 2), self.var_bg.get() if key == "glass" else "")
+            sk = ("thumb", key, w, h, active, round(t, 2), self._scene_token(key))
             p = self._cache.get(sk)
             if p:
                 return p
@@ -1714,10 +1901,15 @@ def run_gui(selftest: bool = False) -> None:
             pad = 14
             render = lambda t: self._thumb(key, w, h, active, t)
             img = c.create_image(x - pad, y - pad, image=render(0), anchor="nw", tags=("ui", tag))
-            c.create_image(x + 14, y + h - 52, image=self.icon(th["icon"], 20, "#ffffff"), anchor="nw", tags=("ui", tag))
-            c.create_text(x + 42, y + h - 42, text=t(th["name"]), font=self.fnt(12, True), fill="#ffffff", anchor="w", tags=("ui", tag))
-            c.create_text(x + 14, y + h - 12, text=t(th["sub"]), font=self.fnt(8), fill="#dfe8f2", anchor="sw",
-                          width=w - 24, tags=("ui", tag))
+            if w < 150:  # вузька картка (теми в один ряд): іконка й назва без підпису
+                c.create_image(x + 10, y + h - 50, image=self.icon(th["icon"], 18, "#ffffff"), anchor="nw", tags=("ui", tag))
+                c.create_text(x + 10, y + h - 12, text=t(th["name"]), font=self.fnt(10, True), fill="#ffffff", anchor="sw",
+                              width=w - 16, tags=("ui", tag))
+            else:
+                c.create_image(x + 14, y + h - 52, image=self.icon(th["icon"], 20, "#ffffff"), anchor="nw", tags=("ui", tag))
+                c.create_text(x + 42, y + h - 42, text=t(th["name"]), font=self.fnt(12, True), fill="#ffffff", anchor="w", tags=("ui", tag))
+                c.create_text(x + 14, y + h - 12, text=t(th["sub"]), font=self.fnt(8), fill="#dfe8f2", anchor="sw",
+                              width=w - 24, tags=("ui", tag))
             if active:
                 gcol = hex_rgb(th["logo"][0]) + (255,)
                 c.create_image(x + w - 34, y + 10, image=self.rr(24, 24, 12, fill=gcol), anchor="nw", tags=("ui", tag))
@@ -1729,10 +1921,11 @@ def run_gui(selftest: bool = False) -> None:
             self.title_block(x0, y0, t("Головна"), t("Оберіть тему, версію гри та запускайте Minecraft"))
             gap = 14
             ch = max(100, min(132, int(H * 0.19)))
-            cw = (W - 2 * gap) // 3
+            cg = 10
+            cw = (W - (len(THEMES) - 1) * cg) // len(THEMES)
             ty = y0 + 76
             for i, key in enumerate(THEMES):
-                self._theme_card(x0 + i * (cw + gap), ty, cw, ch, key)
+                self._theme_card(x0 + i * (cw + cg), ty, cw, ch, key)
 
             launch_h = 52
             bottom = y0 + H
@@ -1829,8 +2022,11 @@ def run_gui(selftest: bool = False) -> None:
             bw2 = (lw - 36 - 8) // 2
             self.button(ix, vy + 142, bw2, 36, t("Обрати файл"), self._pick_bg, "secondary", icon="image")
             self.button(ix + bw2 + 8, vy + 142, bw2, 36, t("Скинути"), self._clear_bg, "secondary", icon="undo")
-            self.label(ix, vy + 190, t("Мова"))
-            self.field(self.cmb_lang, ix, vy + 206, lw - 36)
+            half = (lw - 36 - 8) // 2
+            self.label(ix, vy + 190, t("Тема"))
+            self.field(self.cmb_theme, ix, vy + 206, half)
+            self.label(ix + half + 8, vy + 190, t("Мова"))
+            self.field(self.cmb_lang, ix + half + 8, vy + 206, lw - 36 - half - 8)
             self.button(ix, vy + 256, lw - 36, 36, t("Розташування файлів"), lambda: self.show_page("storage"),
                         "secondary", icon="folder", size=9)
 
@@ -1936,6 +2132,8 @@ def run_gui(selftest: bool = False) -> None:
             v = self.var_version.get()
             if not v:
                 return "warn", t("Оберіть версію Minecraft")
+            if panorama.is_heavy(v):
+                return "warn", t("Версія {v} вимоглива: на старих комп'ютерах може не потягнути.", v=v)
             if not is_installed(v):
                 return "warn", t("Версія {v} буде встановлена під час запуску", v=v)
             acc = self.accounts.get()
@@ -2258,6 +2456,13 @@ def run_gui(selftest: bool = False) -> None:
             cfg = self._collect_cfg()
             if cfg is None:
                 return
+            ver = cfg["version"]
+            if panorama.is_heavy(ver) and ver not in self._heavy_ok:
+                if not self.confirm(t("Вимоглива версія"),
+                                    t("Версія {v} вимоглива: на старих або слабких комп'ютерах гра може лагати чи не запуститися. "
+                                      "Все одно продовжити?", v=ver)):
+                    return
+                self._heavy_ok.add(ver)
             self.cfg = cfg
             save_config(cfg)
             self._set_busy(True)
@@ -2266,6 +2471,13 @@ def run_gui(selftest: bool = False) -> None:
         def _play_worker(self, cfg: dict, server: tuple | None = None):
             game_dir = str(default_game_dir())
             Path(game_dir).mkdir(parents=True, exist_ok=True)
+            if not cfg.get("servers_synced"):  # один раз: сервери, додані до 2.3, з'являються і в списку самої гри
+                try:
+                    servers.sync_to_game_list(Path(game_dir), list(self.server_list))
+                except Exception:  # noqa: BLE001 - список серверів не має заважати запуску
+                    pass
+                cfg["servers_synced"] = True
+                self.msgs.put(("cfg_update", {"servers_synced": True}))
             try:
                 if not is_installed(cfg["version"]):
                     self.msgs.put(("log", t("Встановлюю {name}...", name=cfg["version"])))

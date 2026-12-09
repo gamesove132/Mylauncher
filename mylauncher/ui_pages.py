@@ -357,6 +357,13 @@ class PagesMixin:
         name = self.var_srv_name.get().strip() or host
         self.server_list.append({"name": name, "host": host, "port": port, "edition": edition})
         servers.save(self.game_dir, self.server_list)
+        self.server_status = ""
+        if edition == "java":  # сервер з'являється і в списку «Мультиплеєр» самої гри
+            self.server_status = {
+                "added": t("Сервер додано і в список самої гри (Мультиплеєр)."),
+                "exists": t("Цей сервер уже є в списку гри."),
+                "unreadable": t("Сервер збережено, але файл servers.dat гри не вдалося прочитати, тож у списку гри його не буде."),
+            }[servers.add_to_game_list(self.game_dir, name, host, port)]
         self.var_srv_name.set("")
         self.var_srv_addr.set("")
         self._render_ui()
@@ -373,6 +380,8 @@ class PagesMixin:
         if s and self.confirm(t("Сервери"), t("Видалити сервер {name}?", name=s["name"])):
             self.server_list.remove(s)
             servers.save(self.game_dir, self.server_list)
+            if s["edition"] == "java":
+                servers.remove_from_game_list(self.game_dir, s["name"], s["host"], s["port"])
             self._render_ui()
 
     def _ping_server(self):
@@ -446,12 +455,12 @@ class PagesMixin:
     def page_bhome(self, x0, y0, W, H):
         pal = self.pal
         self.title_block(x0, y0, "Bedrock Edition", t("Запуск офіційно встановленої гри"))
-        gap = 14
+        cg = 10
         ch = max(100, min(132, int(H * 0.19)))
-        cw = (W - 2 * gap) // 3
+        cw = (W - (len(self.theme_keys) - 1) * cg) // len(self.theme_keys)
         ty = y0 + 76
         for i, key in enumerate(self.theme_keys):
-            self._theme_card(x0 + i * (cw + gap), ty, cw, ch, key)
+            self._theme_card(x0 + i * (cw + cg), ty, cw, ch, key)
         cy = ty + ch + 22
         h = H - (cy - y0) - 66
         self.card(x0, cy, W, h, "Minecraft Bedrock")

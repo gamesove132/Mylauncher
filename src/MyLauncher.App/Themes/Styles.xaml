@@ -17,7 +17,7 @@
         <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
     <Style x:Key="Card" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource Card}"/>
+        <Setter Property="Background" Value="{DynamicResource CardFill}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="CornerRadius" Value="{DynamicResource Radius}"/>
@@ -48,7 +48,7 @@
 
     <Style x:Key="Secondary" TargetType="Button">
         <Setter Property="Template" Value="{StaticResource ButtonTemplate}"/>
-        <Setter Property="Background" Value="{DynamicResource Secondary}"/>
+        <Setter Property="Background" Value="{DynamicResource SecondaryFill}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource SecondaryBorder}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
@@ -57,7 +57,7 @@
         <Setter Property="Cursor" Value="Hand"/>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Secondary}">
-        <Setter Property="Background" Value="{DynamicResource Primary}"/>
+        <Setter Property="Background" Value="{DynamicResource PrimaryFill}"/>
         <Setter Property="Foreground" Value="{DynamicResource AccentFg}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
@@ -181,7 +181,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource Card}"/>
+                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource CardFill}"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource NavActive}"/>

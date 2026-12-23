@@ -1,6 +1,15 @@
 ; Інсталятор MyLauncher (Inno Setup 6.x)
 #define AppName "MyLauncher"
-#define AppVersion "2.3.0"
+#ifndef AppVersion
+  #define AppVersion "3.0.0"
+#endif
+; Збірка: ISCC /DEdition=Legacy або /DEdition=Modern (SourceDir - готова публікація)
+#ifndef Edition
+  #define Edition "Modern"
+#endif
+#ifndef SourceDir
+  #define SourceDir "..\publish\" + Edition
+#endif
 
 [Setup]
 AppId={{7E3A9C52-4B1D-4F6E-9A2C-5D8B1E0F7A34}
@@ -16,18 +25,25 @@ PrivilegesRequiredOverridesAllowed=dialog
 DisableWelcomePage=no
 DisableDirPage=no
 DisableProgramGroupPage=yes
+#if Edition == "Modern"
+MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#else
+; Windows 7 SP1, 8, 8.1 (32 і 64 біти)
+MinVersion=6.1sp1
+ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 WizardStyle=modern
-SetupIconFile=..\assets\mylauncher.ico
-WizardImageFile=..\assets\wizard.bmp
-WizardSmallImageFile=..\assets\wizard_small.bmp
+SetupIconFile=..\src\MyLauncher.App\Assets\mylauncher.ico
+WizardImageFile=wizard.bmp
+WizardSmallImageFile=wizard_small.bmp
 UninstallDisplayIcon={app}\MyLauncher.exe
 CloseApplications=yes
 Compression=lzma2
 SolidCompression=yes
 OutputDir=..\release
-OutputBaseFilename=MyLauncher Setup
+OutputBaseFilename=MyLauncher-{#Edition}-Setup
 
 [Languages]
 Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"; LicenseFile: "license_uk.txt"
@@ -64,7 +80,7 @@ Name: "startmenu"; Description: "{cm:StartMenu}"
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
-Source: "..\dist\MyLauncher\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\MyLauncher.exe"; AppUserModelID: "MyLauncher.MyLauncher.2"; Tasks: startmenu
@@ -76,6 +92,21 @@ Filename: "{app}\MyLauncher.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; 
 [Code]
 var
   DataPage: TInputDirWizardPage;
+
+#if Edition == "Legacy"
+{ .NET Framework 4.6 або новіший: значення Release від 393295 }
+function InitializeSetup(): Boolean;
+var
+  Release: Cardinal;
+  Code: Integer;
+begin
+  Result := RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', Release) and (Release >= 393295);
+  if not Result then
+    if MsgBox('MyLauncher Legacy: потрібен .NET Framework 4.6 або новіший.' + #13#10 +
+      '.NET Framework 4.6 or newer is required.' + #13#10#13#10 + 'Відкрити сторінку завантаження Microsoft?', mbConfirmation, MB_YESNO) = IDYES then
+      ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet-framework', '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+#endif
 
 function PointerFile(): String;
 begin

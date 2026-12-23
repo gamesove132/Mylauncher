@@ -115,6 +115,15 @@ static class XamlTests
                 .Where(k => !keys.Contains(k)).Distinct().ToList();
             if (missing.Count > 0) throw new Exception("missing resources: " + string.Join(", ", missing));
 
+            // пензлі теми лежать у ресурсах програми й перекривають стилі з тією самою назвою
+            var brushes = Regex.Matches(File.ReadAllText(Path.Combine(app, "Themes", "Palette.cs")), "r\\[\"(\\w+)\"\\]")
+                .Cast<Match>().Select(m => m.Groups[1].Value).ToList();
+            var clashes = brushes.Where(keys.Contains).ToList();
+            if (brushes.Count < 20 || clashes.Count > 0) throw new Exception("theme/style key clash: " + string.Join(", ", clashes));
+            var unknown = xaml.SelectMany(t => Regex.Matches(t, @"\{DynamicResource (\w+)\}").Cast<Match>().Select(m => m.Groups[1].Value))
+                .Where(k => !brushes.Contains(k) && !keys.Contains(k)).Distinct().ToList();
+            if (unknown.Count > 0) throw new Exception("unknown dynamic resources: " + string.Join(", ", unknown));
+
             // кожен видимий рядок має переклад усіма мовами
             var texts = new HashSet<string>();
             foreach (var t in xaml)

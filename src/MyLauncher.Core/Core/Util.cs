@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,8 +12,30 @@ namespace MyLauncher.Core
     {
         public static bool IsWindows { get { return Path.DirectorySeparatorChar == '\\'; } }
         public static bool Is64Bit { get { return Environment.Is64BitOperatingSystem; } }
-        /// <summary>Потребує app.manifest із supportedOS, інакше Windows повертає 6.2.</summary>
-        public static Version OsVersion { get { return Environment.OSVersion.Version; } }
+        static Version osVersion;
+        /// <summary>Справжня версія системи: Environment.OSVersion у .NET Framework без маніфесту бачить Windows 10 як 6.2.</summary>
+        public static Version OsVersion { get { return osVersion ?? (osVersion = ReadOsVersion()); } }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct VersionInfo
+        {
+            public int Size, Major, Minor, Build, PlatformId;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string ServicePack;
+        }
+
+        [DllImport("ntdll.dll", CharSet = CharSet.Unicode)]
+        static extern int RtlGetVersion(ref VersionInfo info);
+
+        static Version ReadOsVersion()
+        {
+            if (IsWindows)
+            {
+                var info = new VersionInfo();
+                info.Size = Marshal.SizeOf(typeof(VersionInfo));
+                if (RtlGetVersion(ref info) == 0) return new Version(info.Major, info.Minor, info.Build);
+            }
+            return Environment.OSVersion.Version;
+        }
         public static bool IsWindows10OrNewer { get { return IsWindows && OsVersion.Major >= 10; } }
         public static bool IsWindows7 { get { return IsWindows && OsVersion.Major == 6 && OsVersion.Minor == 1; } }
         public static string McOsName { get { return IsWindows ? "windows" : "linux"; } }

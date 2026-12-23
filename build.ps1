@@ -22,11 +22,19 @@ Run dotnet publish src\MyLauncher.App -c Release -f net10.0-windows -r win-x64 -
 
 # самоперевірка: кожна сторінка в кожній темі та мові
 foreach ($edition in "Legacy", "Modern") {
+    $started = Get-Date
     $p = Start-Process "publish\$edition\MyLauncher.exe" --selftest -PassThru -WorkingDirectory $PSScriptRoot
     $null = $p.Handle
     if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "$edition self-test timeout" }
     if ($p.ExitCode -ne 0) {
-        Get-Content selftest-error.txt -ErrorAction SilentlyContinue
+        Write-Host "Exit code: $($p.ExitCode)"
+        if (Test-Path selftest-error.txt) { Get-Content selftest-error.txt | Out-Host }
+        else {
+            # аварія до запуску самоперевірки: подробиці є лише в журналі Windows
+            Start-Sleep 5
+            Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = $started; Level = 1, 2 } -ErrorAction SilentlyContinue |
+                ForEach-Object { Write-Host $_.ProviderName; Write-Host $_.Message }
+        }
         throw "$edition self-test failed"
     }
     if (Test-Path selftest-bindings.txt) {

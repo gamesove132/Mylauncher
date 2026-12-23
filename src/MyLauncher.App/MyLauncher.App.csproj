@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- net46 = MyLauncher Legacy (Windows 7 SP1, 8, 8.1); net10.0-windows = MyLauncher Modern (Windows 10/11). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFrameworks>net46;net10.0-windows</TargetFrameworks>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>MyLauncher</AssemblyName>
+    <RootNamespace>MyLauncher.App</RootNamespace>
+    <ApplicationIcon>Assets\mylauncher.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>MyLauncher</Product>
+    <Company>MyLauncher</Company>
+    <Description>MyLauncher - unofficial Minecraft launcher</Description>
+    <!-- передається з CI: -p:UpdateRepo=власник/репозиторій -->
+    <UpdateRepo Condition="'$(UpdateRepo)'==''"></UpdateRepo>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MyLauncher.Core\MyLauncher.Core.csproj" />
+    <ProjectReference Include="..\MyLauncher.Presentation\MyLauncher.Presentation.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)'=='net46'">
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\*.png;Assets\mylauncher.ico" />
+    <EmbeddedResource Include="Locales\*.json" LogicalName="Locales.%(Filename).json" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UpdateRepo)'!=''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>UpdateRepo</_Parameter1>
+      <_Parameter2>$(UpdateRepo)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

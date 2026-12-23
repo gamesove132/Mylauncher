@@ -1,0 +1,70 @@
+<UserControl x:Class="MyLauncher.App.UI.Shell"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:MyLauncher.App.UI">
+    <Grid Margin="16">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="16"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <Grid x:Name="SidebarHost">
+            <Border x:Name="SidebarBlur" CornerRadius="20"/>
+            <Border CornerRadius="20" Background="{DynamicResource PanelTint}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="2">
+                <DockPanel Margin="12,14">
+                    <StackPanel DockPanel.Dock="Top">
+                        <StackPanel Orientation="Horizontal" Margin="4,0,0,14">
+                            <Image Source="../Assets/icon.png" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="MyLauncher" FontSize="17" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding VersionText, Mode=OneWay}" Style="{StaticResource Hint}"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                            <Button x:Name="JavaButton" Command="{Binding EditionCommand}" CommandParameter="java" Margin="0,0,3,0" Padding="4,6">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Source="../Assets/icon.png" Width="18" Height="18"/>
+                                    <TextBlock Text="Java" Margin="6,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="BedrockButton" Command="{Binding EditionCommand}" CommandParameter="bedrock" Margin="3,0,0,0" Padding="4,6"
+                                    IsEnabled="{Binding BedrockSupported, Mode=OneWay}" ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="{ui:T 'Bedrock потребує Windows 10 або новішої.'}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Source="../Assets/bedrock.png" Width="18" Height="18"/>
+                                    <TextBlock Text="Bedrock" Margin="6,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                        </UniformGrid>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <TextBlock Text="{Binding RamText, Mode=OneWay}" Style="{StaticResource Hint}"/>
+                        <TextBlock Text="{Binding ThemeText, Mode=OneWay}" Style="{StaticResource Hint}"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Navigation}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Title}" CommandParameter="{Binding Key}" Style="{StaticResource Nav}"
+                                            Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+            <ui:SnowCap x:Name="SidebarCap" VerticalAlignment="Top" Height="20"/>
+        </Grid>
+
+        <Grid x:Name="ContentHost" Grid.Column="2">
+            <Border x:Name="ContentBlur" CornerRadius="20"/>
+            <Border CornerRadius="20" Background="{DynamicResource PanelTint}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="2">
+                <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <ContentControl Content="{Binding Page}" Margin="22,18" Focusable="False"/>
+                </ScrollViewer>
+            </Border>
+            <ui:SnowCap x:Name="ContentCap" VerticalAlignment="Top" Height="20"/>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,57 @@
+﻿# Збірка MyLauncher на Windows. Потрібно: .NET SDK 10, для інсталяторів - Inno Setup 6.
+param([string]$UpdateRepo = "", [string]$Version = "", [switch]$SkipInstaller)
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+if (-not $Version) { $Version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version }
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Версія має бути у форматі 3.0.1 (тег v3.0.1), а не '$Version'" }
+
+function Run($exe) {
+    & $exe @args
+    if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" }
+}
+
+Remove-Item publish, release -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory release | Out-Null
+
+Run dotnet run --project tests\MyLauncher.Tests -c Release -f net10.0
+Run dotnet run --project tests\MyLauncher.Tests -c Release -f net46
+
+Run dotnet publish src\MyLauncher.App -c Release -f net46 -o publish\Legacy "-p:UpdateRepo=$UpdateRepo" "-p:Version=$Version"
+Run dotnet publish src\MyLauncher.App -c Release -f net10.0-windows -r win-x64 --self-contained true `
+    "-p:PublishSingleFile=true" "-p:IncludeNativeLibrariesForSelfExtract=true" -o publish\Modern "-p:UpdateRepo=$UpdateRepo" "-p:Version=$Version"
+
+# самоперевірка: кожна сторінка в кожній темі та мові
+foreach ($edition in "Legacy", "Modern") {
+    $p = Start-Process "publish\$edition\MyLauncher.exe" --selftest -PassThru -WorkingDirectory $PSScriptRoot
+    $null = $p.Handle
+    if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "$edition self-test timeout" }
+    if ($p.ExitCode -ne 0) {
+        Get-Content selftest-error.txt -ErrorAction SilentlyContinue
+        throw "$edition self-test failed"
+    }
+    if (Test-Path selftest-bindings.txt) {
+        Write-Warning "$edition binding messages:"
+        Get-Content selftest-bindings.txt
+        Remove-Item selftest-bindings.txt
+    }
+
+    # portable: та сама програма плюс portable.flag (дані поруч із EXE)
+    New-Item -ItemType Directory "publish\Portable-$edition" -Force | Out-Null
+    Copy-Item "publish\$edition" "publish\Portable-$edition\MyLauncher" -Recurse
+    New-Item -ItemType File "publish\Portable-$edition\MyLauncher\portable.flag" | Out-Null
+    Compress-Archive "publish\Portable-$edition\MyLauncher" "release\MyLauncher-$edition-Portable.zip"
+}
+
+if (-not $SkipInstaller) {
+    $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+    if (-not (Test-Path $iscc)) { throw "Inno Setup 6 не знайдено (або запустіть із -SkipInstaller)" }
+    Run $iscc /DEdition=Legacy "/DAppVersion=$Version" installer\MyLauncher.iss
+    Run $iscc /DEdition=Modern "/DAppVersion=$Version" installer\MyLauncher.iss
+}
+
+# контрольні суми: лаунчер перевіряє їх перед оновленням
+Get-ChildItem release -File | ForEach-Object {
+    $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+    Set-Content "$($_.FullName).sha256" "$hash  $($_.Name)" -Encoding ascii
+}
+Get-ChildItem release

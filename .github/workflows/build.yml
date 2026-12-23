@@ -1,47 +1,45 @@
 name: Build MyLauncher
 on: [push, workflow_dispatch]
+permissions:
+  contents: write   # потрібно, щоб опублікувати Release
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-dotnet@v4
         with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt "pyinstaller>=6"
-      - run: python -m unittest discover tests
-      - run: pyinstaller --noconfirm --clean MyLauncher.spec
-      - name: Self-test of the built EXE
-        shell: pwsh
-        run: |
-          $env:APPDATA = "$env:RUNNER_TEMP\appdata"
-          $p = Start-Process dist\MyLauncher\MyLauncher.exe --selftest -PassThru
-          if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "self-test timeout" }
-          Get-Content selftest.log
-          if ($p.ExitCode -ne 0) { throw "self-test failed" }
+          dotnet-version: "10.0.x"
       - name: Inno Setup
+        run: choco install innosetup --version=6.4.3 --allow-downgrade -y --no-progress
+      - name: Test, build, self-test, package
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc installer\MyLauncher.iss
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          # для тегу v3.0.1 версія лаунчера й інсталятора буде 3.0.1
+          $version = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.Substring(1) } else { "" }
+          ./build.ps1 -UpdateRepo "${{ github.repository }}" -Version $version
       - name: Install, uninstall, reinstall
         shell: pwsh
         run: |
-          $dir = "$env:RUNNER_TEMP\ml"
-          foreach ($i in 1, 2) {
-            Start-Process "release\MyLauncher Setup.exe" "/VERYSILENT /CURRENTUSER /DIR=$dir" -Wait
-            if (-not (Test-Path "$dir\MyLauncher.exe")) { throw "install failed" }
-            if ($i -eq 1) {
-              Start-Process "$dir\unins000.exe" "/VERYSILENT" -Wait
-              Start-Sleep 5
-              if (Test-Path "$dir\MyLauncher.exe") { throw "uninstall failed" }
+          foreach ($edition in "Legacy", "Modern") {
+            $dir = "$env:RUNNER_TEMP\ml-$edition"
+            foreach ($i in 1, 2) {
+              Start-Process "release\MyLauncher-$edition-Setup.exe" "/VERYSILENT /CURRENTUSER /DIR=$dir" -Wait
+              if (-not (Test-Path "$dir\MyLauncher.exe")) { throw "$edition install failed" }
+              if ($i -eq 1) {
+                Start-Process "$dir\unins000.exe" "/VERYSILENT" -Wait
+                Start-Sleep 5
+                if (Test-Path "$dir\MyLauncher.exe") { throw "$edition uninstall failed" }
+              }
             }
           }
       - uses: actions/upload-artifact@v4
         with:
           name: MyLauncher-Windows
-          path: |
-            release/MyLauncher Setup.exe
-            dist/MyLauncher/
+          path: release/
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true

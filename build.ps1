@@ -1,4 +1,4 @@
-﻿# Збірка MyLauncher на Windows. Потрібно: .NET SDK 10, для інсталяторів - Inno Setup 6.
+# Збірка MyLauncher на Windows. Потрібно: .NET SDK 10, для інсталяторів - Inno Setup 6.
 param([string]$UpdateRepo = "", [string]$Version = "", [switch]$SkipInstaller)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -43,8 +43,10 @@ foreach ($edition in "Legacy", "Modern") {
 }
 
 if (-not $SkipInstaller) {
-    $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-    if (-not (Test-Path $iscc)) { throw "Inno Setup 6 не знайдено (або запустіть із -SkipInstaller)" }
+    $iscc = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) |
+        ForEach-Object { "$_\Inno Setup 6\ISCC.exe"; "$_\Inno Setup 7\ISCC.exe" } |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $iscc) { throw "Inno Setup не знайдено (або запустіть із -SkipInstaller)" }
     Run $iscc /DEdition=Legacy "/DAppVersion=$Version" installer\MyLauncher.iss
     Run $iscc /DEdition=Modern "/DAppVersion=$Version" installer\MyLauncher.iss
 }

@@ -28,19 +28,22 @@ namespace MyLauncher.App
         {
             base.OnStartup(e);
             selfTest = e.Args.Contains("--selftest");
+            // помилки поза потоком вікна теж мають потрапити у звіт самоперевірки
+            if (selfTest) AppDomain.CurrentDomain.UnhandledException += (s, args) => File.WriteAllText("selftest-error.txt", args.ExceptionObject.ToString());
             DispatcherUnhandledException += OnUnhandled;
             try { SetCurrentProcessExplicitAppUserModelID("MyLauncher.MyLauncher.2"); }
             catch (EntryPointNotFoundException) { }
             I18n.Loader = LoadLocale;
 
-            try { Run(); }
+            try { Launch(); }
             catch (Exception error)
             {
                 Fail(error);
             }
         }
 
-        void Run()
+        // не називати Run: такий метод перекрив би Application.Run(), який викликає точка входу
+        void Launch()
         {
             var appDir = AppDomain.CurrentDomain.BaseDirectory;
             // самоперевірка працює в тимчасовій папці й не чіпає файлів користувача

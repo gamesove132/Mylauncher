@@ -344,11 +344,13 @@ namespace MyLauncher.Presentation
                 catch (Exception e) { app.Log(I18n.T("Не вдалося застосувати налаштування/скін: {e}", "e", e.Message)); }
 
                 identity = Identity.Resolve(app.Http, app.Accounts, gameDir, nick, cfg.MsClientId);
+                var jvm = GameCommand.JvmArguments(ram, cfg.JvmProfile, cfg.JvmExtra);
+                if (cfg.FpsBoostMods) jvm.AddRange(BoostMods.Arguments(gameDir, version));
                 command = GameCommand.Build(gameDir, version, app.Catalog, new LaunchOptions
                 {
                     Identity = identity,
                     JavaPath = java,
-                    Jvm = GameCommand.JvmArguments(ram, cfg.JvmProfile, cfg.JvmExtra),
+                    Jvm = jvm,
                     Server = server,
                 });
             }, () => Start(command, gameDir, version, identity, server));

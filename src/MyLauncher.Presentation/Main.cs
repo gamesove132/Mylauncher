@@ -154,7 +154,7 @@ namespace MyLauncher.Presentation
             {
                 case "mods": Mods.Refresh(); Mods.Raise("SelectedText"); Page = Mods; break;
                 case "packs": Packs.Refresh(); Page = Packs; break;
-                case "skins": Skins.RaiseAll(); Page = Skins; break;
+                case "skins": Skins.Refresh(); Skins.RaiseAll(); Page = Skins; break;
                 case "servers": Servers.Edition = App.Config.Edition; Servers.Refresh(); Page = Servers; break;
                 case "accounts": Accounts.Refresh(); Page = Accounts; break;
                 case "friends": Page = Friends; break;

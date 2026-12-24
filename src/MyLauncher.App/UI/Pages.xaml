@@ -156,21 +156,44 @@
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
                         <TextBlock Text="{ui:T '3D-перегляд'}" Style="{StaticResource H2}"/>
-                        <ui:SkinView Height="340" SkinPath="{Binding SkinPath, Mode=OneWay}" Model="{Binding Model, Mode=OneWay}" Yaw="{Binding Yaw}" Cursor="SizeWE"/>
+                        <ui:SkinView Height="340" SkinPath="{Binding PreviewPath, Mode=OneWay}" Model="{Binding Model, Mode=OneWay}" Yaw="{Binding Yaw}" Cursor="SizeWE"/>
                         <TextBlock Text="{ui:T 'Тягніть мишею, щоб повернути'}" Style="{StaticResource Hint}" HorizontalAlignment="Center"/>
                     </StackPanel>
                 </Border>
                 <Border Grid.Column="2" Style="{StaticResource Card}">
                     <StackPanel>
                         <TextBlock Text="{ui:T 'Активний скін'}" Style="{StaticResource H2}"/>
-                        <TextBlock Text="{Binding ActiveName, Mode=OneWay}" TextWrapping="Wrap"/>
-                        <TextBox Text="{Binding SkinPath, Mode=OneWay}" IsReadOnly="True" Margin="0,6,0,8"/>
+                        <TextBlock Text="{Binding ActiveName, Mode=OneWay}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <TextBlock Text="{ui:T 'Мої скіни'}" Style="{StaticResource Hint}"/>
+                        <TextBlock Text="{ui:T 'Тут поки порожньо. Додайте перший скін.'}" Style="{StaticResource Hint}" Visibility="{Binding IsEmpty, Converter={StaticResource Visible}}"/>
+                        <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" MaxHeight="280" Margin="0,4,0,8">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Width="86">
+                                        <ui:SkinView Width="80" Height="112" SkinPath="{Binding FilePath}" Model="{Binding Model}" IsHitTestVisible="False"/>
+                                        <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12"/>
+                                        <TextBlock Text="✓" HorizontalAlignment="Center" Foreground="{DynamicResource Ok}"
+                                                   Visibility="{Binding Active, Converter={StaticResource Visible}}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="{ui:T 'Назва'}" Style="{StaticResource Hint}"/>
+                        <TextBox Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" MaxLength="30" Margin="0,3,0,8"/>
+                        <TextBlock Text="{ui:T 'Модель рук'}" Style="{StaticResource Hint}" Margin="0,0,0,3"/>
+                        <ComboBox ItemsSource="{Binding Models}" SelectedValuePath="Key" SelectedValue="{Binding Model}" Margin="0,0,0,8"/>
                         <WrapPanel>
-                            <Button Style="{StaticResource Primary}" Content="{ui:T 'Обрати PNG'}" Command="{Binding ChooseCommand}" Margin="0,0,8,6"/>
-                            <Button Content="{ui:T 'Прибрати'}" Command="{Binding RemoveCommand}" Margin="0,0,8,6"/>
+                            <Button Style="{StaticResource Primary}" Content="{ui:T 'Готово'}" Command="{Binding ApplyCommand}" Margin="0,0,8,6"/>
+                            <Button Content="{ui:T 'Додати PNG'}" Command="{Binding ChooseCommand}" Margin="0,0,8,6"/>
+                            <Button Content="{ui:T 'Зняти скін'}" Command="{Binding RemoveCommand}" Margin="0,0,8,6"/>
+                            <Button Content="{ui:T 'Видалити'}" Command="{Binding DeleteCommand}" Margin="0,0,8,6"/>
                         </WrapPanel>
-                        <TextBlock Text="{ui:T 'Модель рук'}" Style="{StaticResource Hint}" Margin="0,8,0,3"/>
-                        <ComboBox ItemsSource="{Binding Models}" SelectedValuePath="Key" SelectedValue="{Binding Model}"/>
+                        <TextBlock Text="{Binding Message, Mode=OneWay}" Style="{StaticResource Hint}"/>
                         <WrapPanel Margin="0,10,0,0" Visibility="{Binding IsEly, Converter={StaticResource Visible}}">
                             <Button Content="{ui:T 'Скін з Ely.by'}" Command="{Binding ElyDownloadCommand}" Margin="0,0,8,6"/>
                             <Button Content="{ui:T 'Змінити на Ely.by'}" Command="{Binding ElyChangeCommand}" Margin="0,0,8,6"/>
@@ -349,6 +372,7 @@
             <Border Style="{StaticResource Card}" Visibility="{Binding IsJava, Converter={StaticResource Visible}}">
                 <StackPanel>
                     <TextBlock Text="{ui:T 'Оптимізація Minecraft'}" Style="{StaticResource H2}"/>
+                    <Button Style="{StaticResource Primary}" Content="{ui:T 'Буст FPS'}" Command="{Binding BoostCommand}" FontSize="16" Padding="14,9" HorizontalAlignment="Left" Margin="0,0,0,8"/>
                     <TextBlock Text="{Binding OptimizationState, Mode=OneWay}" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
                     <WrapPanel>
                         <Button Content="{ui:T 'Слабкий'}" Command="{Binding OptimizeCommand}" CommandParameter="max" Margin="0,0,8,6"/>

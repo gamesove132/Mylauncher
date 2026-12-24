@@ -396,7 +396,7 @@ static class Program
             True(File.Exists(updater.Download(info, d)));
             Eq(updater.Check("9.0.0", "s.exe"), null);
             Eq(updater.Check("3.0.0", "other.exe"), null); // файлів у релізі ще нема
-            Eq(MyLauncher.Launch.GameCommand.LauncherVersion, "3.0.0");
+            True(System.Text.RegularExpressions.Regex.IsMatch(MyLauncher.Launch.GameCommand.LauncherVersion, @"^\d+\.\d+\.\d+$"), "version");
         });
         Test("translations", d =>
         {

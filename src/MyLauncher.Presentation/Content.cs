@@ -104,51 +104,137 @@ namespace MyLauncher.Presentation
         }
     }
 
+    public class SkinRow
+    {
+        public string FilePath { get; set; }
+        public string Name { get; set; }
+        public string Model { get; set; }
+        public bool Active { get; set; }
+    }
+
+    /// <summary>Гардероб скінів: вибрати, назвати, натиснути «Готово».</summary>
     public class SkinsPage : Observable
     {
         readonly LauncherApp app;
+        public ObservableCollection<SkinRow> Items { get; private set; }
         public Command ChooseCommand { get; private set; }
+        public Command ApplyCommand { get; private set; }
         public Command RemoveCommand { get; private set; }
+        public Command DeleteCommand { get; private set; }
         public Command ElyDownloadCommand { get; private set; }
         public Command ElyChangeCommand { get; private set; }
         public Command MicrosoftUploadCommand { get; private set; }
         public List<Choice> Models { get; private set; }
         double yaw = 25;
+        SkinRow selected;
+        string editName = "", model, message = "";
 
         public SkinsPage(LauncherApp app)
         {
             this.app = app;
+            model = app.Config.SkinModel;
+            Items = new ObservableCollection<SkinRow>();
             Models = new List<Choice> { new Choice("classic", "Classic (Steve)"), new Choice("slim", "Slim (Alex)") };
             ChooseCommand = new Command(Choose);
-            RemoveCommand = new Command(() => SetSkin(""));
+            ApplyCommand = new Command(Apply);
+            RemoveCommand = new Command(TakeOff);
+            DeleteCommand = new Command(Delete);
             ElyDownloadCommand = new Command(DownloadEly);
             ElyChangeCommand = new Command(() => app.Ui.Open(ElyBy.SkinPage));
             MicrosoftUploadCommand = new Command(Upload);
+            Refresh();
         }
 
         public double Yaw { get { return yaw; } set { Set(ref yaw, value); } }
+        /// <summary>Скін, який зараз надіто.</summary>
         public string SkinPath { get { return app.Config.SkinPath; } }
+        /// <summary>Скін у великому перегляді: вибраний у списку або надітий.</summary>
+        public string PreviewPath { get { return selected != null ? selected.FilePath : SkinPath; } }
+        public bool IsEmpty { get { return Items.Count == 0; } }
+        public string Message { get { return message; } set { Set(ref message, value); } }
+        public string EditName { get { return editName; } set { Set(ref editName, value ?? ""); } }
+        public string Model { get { return model; } set { if (value != null) Set(ref model, value); } }
+
         public string ActiveName
         {
-            get { return SkinPath.Length > 0 && File.Exists(SkinPath) ? Path.GetFileName(SkinPath) : I18n.T("Стандартний (скін не обрано)"); }
+            get
+            {
+                var row = Items.FirstOrDefault(r => r.Active);
+                return row != null ? row.Name : I18n.T("Стандартний (скін не обрано)");
+            }
         }
 
-        public string Model
+        public SkinRow Selected
         {
-            get { return app.Config.SkinModel; }
-            set { if (value == null) return; app.Config.SkinModel = value; app.Config.Save(); Raise(); }
+            get { return selected; }
+            set
+            {
+                if (!Set(ref selected, value)) return;
+                if (value != null)
+                {
+                    EditName = value.Name;
+                    Model = value.Model;
+                }
+                Raise("PreviewPath");
+            }
         }
 
-        string AccountType { get { var a = app.Accounts.Get(); return a == null ? "offline" : a.Type; } }
-        public bool IsEly { get { return AccountType == "ely"; } }
-        public bool IsMicrosoft { get { return AccountType == "microsoft"; } }
+        public void Refresh()
+        {
+            var keep = selected == null ? SkinPath : selected.FilePath;
+            // скін, обраний старішою версією, міг лежати поза папкою skins
+            var active = SkinPath;
+            var folder = Wardrobe.Folder(app.GameDir);
+            if (active.Length > 0 && File.Exists(active) && SkinPack.Validate(active) == null
+                && !Settings.Storage.Same(Path.GetDirectoryName(active), folder))
+                Try(() => SaveSkinPath(Wardrobe.Add(app.GameDir, File.ReadAllBytes(active), Path.GetFileName(active), app.Config.SkinModel)));
 
-        public void SetSkin(string path)
+            Items.Clear();
+            Try(() =>
+            {
+                foreach (var entry in Wardrobe.List(app.GameDir))
+                {
+                    bool on = SkinPath.Length > 0 && Settings.Storage.Same(entry.FilePath, SkinPath);
+                    Items.Add(new SkinRow { FilePath = entry.FilePath, Name = entry.Name, Model = on ? app.Config.SkinModel : entry.Model, Active = on });
+                }
+            });
+            selected = null;
+            Selected = Find(keep) ?? Items.FirstOrDefault(r => r.Active);
+            Raise("Selected");
+            Raise("SkinPath");
+            Raise("PreviewPath");
+            Raise("ActiveName");
+            Raise("IsEmpty");
+        }
+
+        SkinRow Find(string path)
+        {
+            return string.IsNullOrEmpty(path) ? null : Items.FirstOrDefault(r => Settings.Storage.Same(r.FilePath, path));
+        }
+
+        bool Try(Action action)
+        {
+            try { action(); return true; }
+            catch (IOException e) { app.Error(e.Message); }
+            catch (UnauthorizedAccessException e) { app.Error(e.Message); }
+            return false;
+        }
+
+        void SaveSkinPath(string path)
         {
             app.Config.SkinPath = path;
             app.Config.Save();
-            Raise("SkinPath");
-            Raise("ActiveName");
+        }
+
+        /// <summary>Кладе скін у гардероб і вибирає його; надівається кнопкою «Готово».</summary>
+        void Put(byte[] png, string fileName, string handModel)
+        {
+            string target = null;
+            if (!Try(() => target = Wardrobe.Add(app.GameDir, png, fileName, handModel))) return;
+            selected = null;
+            Refresh();
+            Selected = Find(target);
+            Message = I18n.T("Скін у гардеробі. Дайте назву й натисніть «Готово».");
         }
 
         void Choose()
@@ -157,18 +243,47 @@ namespace MyLauncher.Presentation
             if (file == null) return;
             var problem = SkinPack.Validate(file);
             if (problem != null) { app.Error(problem); return; }
-            var target = Path.Combine(Path.Combine(app.GameDir, "skins"), Path.GetFileName(file));
-            try
-            {
-                Core.Files.EnsureParent(target);
-                if (!Storage_Same(file, target)) File.Copy(file, target, true);
-            }
-            catch (IOException e) { app.Error(e.Message); return; }
-            catch (UnauthorizedAccessException e) { app.Error(e.Message); return; }
-            SetSkin(target);
+            byte[] png = null;
+            if (!Try(() => png = File.ReadAllBytes(file))) return;
+            Put(png, Path.GetFileName(file), Model);
         }
 
-        static bool Storage_Same(string a, string b) { return Settings.Storage.Same(a, b); }
+        void Apply()
+        {
+            var row = Selected;
+            if (row == null) { app.Info(I18n.T("Скіни"), I18n.T("Оберіть скін у списку.")); return; }
+            if (!Try(() => Wardrobe.Update(app.GameDir, row.FilePath, EditName, Model))) return;
+            app.Config.SkinPath = row.FilePath;
+            app.Config.SkinModel = Model;
+            app.Config.Save();
+            Refresh();
+            Message = I18n.T("Готово! Скін «{name}» буде в грі з наступного запуску.", "name", ActiveName);
+        }
+
+        void TakeOff()
+        {
+            SaveSkinPath("");
+            selected = null;
+            Refresh();
+            Message = "";
+        }
+
+        void Delete()
+        {
+            var row = Selected;
+            if (row == null) { app.Info(I18n.T("Скіни"), I18n.T("Оберіть скін у списку.")); return; }
+            if (!app.Confirm(I18n.T("Скіни"), I18n.T("Видалити скін «{name}» з гардероба?", "name", row.Name))) return;
+            if (!Try(() => Wardrobe.Delete(app.GameDir, row.FilePath))) return;
+            if (row.Active) SaveSkinPath("");
+            selected = null;
+            EditName = "";
+            Refresh();
+            Message = "";
+        }
+
+        string AccountType { get { var a = app.Accounts.Get(); return a == null ? "offline" : a.Type; } }
+        public bool IsEly { get { return AccountType == "ely"; } }
+        public bool IsMicrosoft { get { return AccountType == "microsoft"; } }
 
         void DownloadEly()
         {
@@ -178,10 +293,7 @@ namespace MyLauncher.Presentation
             {
                 if (skin == null || skin.Png == null) { app.Info("Ely.by", I18n.T("На Ely.by для цього ніку нема скіна.")); return; }
                 var safe = AccountStore.ValidNick(account.Name) ? account.Name : "skin";
-                var target = Path.Combine(Path.Combine(app.GameDir, "skins"), "ely-" + safe + ".png");
-                Core.Files.WriteAtomic(target, skin.Png);
-                Model = skin.Model == "slim" ? "slim" : "classic";
-                SetSkin(target);
+                Put(skin.Png, "ely-" + safe + ".png", skin.Model == "slim" ? "slim" : "classic");
             });
         }
 
@@ -189,15 +301,15 @@ namespace MyLauncher.Presentation
         {
             var account = app.Accounts.Get();
             if (account == null || account.Type != "microsoft") return;
-            var png = SkinPath;
+            var png = PreviewPath;
             if (png.Length == 0 || SkinPack.Validate(png) != null) { app.Error(I18n.T("Спершу оберіть PNG-файл скіна.")); return; }
             if (!app.Confirm("Microsoft", I18n.T("Замінити скін акаунта {name}?", "name", account.Name))) return;
-            var model = Model;
+            var handModel = Model;
             var clientId = app.Config.MsClientId;
             app.Run(() =>
             {
                 var auth = new MicrosoftAuth(app.Http, app.Accounts);
-                auth.UploadSkin(auth.Session(account, clientId), png, model);
+                auth.UploadSkin(auth.Session(account, clientId), png, handModel);
                 return true;
             }, _ => app.Info("Microsoft", I18n.T("Скін змінено.")));
         }

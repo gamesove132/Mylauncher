@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using MyLauncher.Versions;
 using MyLauncher.Core;
 using MyLauncher.Launch;
 using MyLauncher.Settings;
@@ -19,6 +20,7 @@ namespace MyLauncher.Presentation
 
         public Command OptimizeCommand { get; private set; }
         public Command UndoCommand { get; private set; }
+        public Command BoostCommand { get; private set; }
         public Command ChooseBackgroundCommand { get; private set; }
         public Command ResetBackgroundCommand { get; private set; }
         public Command StorageCommand { get; private set; }
@@ -39,6 +41,7 @@ namespace MyLauncher.Presentation
             Languages = I18n.Languages.Select(l => new Choice(l.Key, l.Value)).ToList();
             OptimizeCommand = new Command(p => Optimize((string)p));
             UndoCommand = new Command(Undo, () => Optimizer.HasBackup(app.GameDir));
+            BoostCommand = new Command(Boost);
             ChooseBackgroundCommand = new Command(ChooseBackground);
             ResetBackgroundCommand = new Command(() => main.CustomBackground = "");
             StorageCommand = new Command(() => main.Navigate("storage"));
@@ -76,7 +79,7 @@ namespace MyLauncher.Presentation
 
         static string LevelName(string level)
         {
-            return I18n.T(level == "max" ? "Слабкий ПК" : level == "high" ? "Потужний ПК" : "Збалансований");
+            return I18n.T(level == "boost" ? "Буст FPS" : level == "max" ? "Слабкий ПК" : level == "high" ? "Потужний ПК" : "Збалансований");
         }
 
         public string OptimizationState
@@ -121,6 +124,61 @@ namespace MyLauncher.Presentation
             app.Config.Save();
             OptimizationChanged();
             app.Info(LevelName(level), I18n.T("Зміни діють з наступного запуску гри. Повернути як було можна кнопкою «Відкотити»."));
+        }
+
+        /// <summary>Легка графіка, пам'ять і, за згодою, моди продуктивності для Fabric.</summary>
+        void Boost()
+        {
+            var title = LevelName("boost");
+            if (!app.CanChange) { app.Info(title, I18n.T("Дочекайтесь завершення поточної операції.")); return; }
+            var version = app.Config.Version;
+            var mc = app.BaseVersion;
+            if (mc.Length == 0) { app.Error(I18n.T("Спершу оберіть версію гри на вкладці «Головна».")); return; }
+            var kind = VersionCatalog.Kind(version);
+            bool modsPossible = kind != "forge" && kind != "neoforge" && kind != "quilt";
+            var text = I18n.T("Графіка стане легшою (дальність 6, без тіней і хмар, без обмеження FPS), пам'ять буде підібрана під ваш ПК. Повернути все можна кнопкою «Відкотити».");
+            text += "\n\n" + (modsPossible
+                ? I18n.T("Моди Sodium і Lithium дають найбільший приріст. Лаунчер завантажить їх з Modrinth і, якщо треба, встановить Fabric для {version}.", "version", mc)
+                : I18n.T("Для цієї версії із завантажувачем {name} зміняться лише налаштування.", "name", LoaderInstaller.Name(kind)));
+            var buttons = modsPossible
+                ? new[] { I18n.T("З модами"), I18n.T("Лише налаштування"), I18n.T("Скасувати") }
+                : new[] { I18n.T("Лише налаштування"), I18n.T("Скасувати") };
+            var answer = app.Ui.Dialog(title, text, buttons, null);
+            if (answer < 0 || answer == buttons.Length - 1) return;
+            bool withMods = modsPossible && answer == 0;
+
+            try { Optimizer.Apply(app.GameDir, app.Config, mc, "boost"); }
+            catch (IOException e) { app.Error(e.Message); return; }
+            catch (UnauthorizedAccessException e) { app.Error(e.Message); return; }
+            catch (FormatException e) { app.Error(e.Message); return; }
+            bool modded = withMods || !modsPossible;
+            app.Config.RamGb = Optimizer.RecommendedRam(LauncherApp.Memory()[0], LauncherApp.MaxRam, modded);
+            app.Config.AutoOptDone = true;
+            app.Config.FpsBoostMods = withMods;
+            app.Config.Save();
+            OptimizationChanged();
+            if (!withMods) { app.Info(title, I18n.T("Готово! Зміни діють з наступного запуску гри.")); return; }
+
+            var gameDir = app.GameDir;
+            var java = app.Config.JavaPath;
+            var mods = new List<string>();
+            string fabric = null;
+            app.RunExclusive((sink, cancel) =>
+            {
+                sink.Status(I18n.T("Завантажую моди продуктивності..."));
+                mods = BoostMods.Install(app.Http, gameDir, mc, sink, cancel);
+                if (mods.Count > 0 && kind != "fabric")
+                    fabric = app.Loaders.Install(gameDir, "fabric", mc, java, sink, cancel);
+            }, () =>
+            {
+                if (fabric != null) home.Version = fabric;
+                home.Filter();
+                home.RaiseAll();
+                app.SetStatus(I18n.T("Готово"));
+                app.Info(title, mods.Count > 0
+                    ? I18n.T("Готово! Встановлено: {mods}", "mods", string.Join(", ", mods))
+                    : I18n.T("Для версії {version} модів продуктивності немає. Застосовано лише налаштування.", "version", mc));
+            });
         }
 
         void Undo()

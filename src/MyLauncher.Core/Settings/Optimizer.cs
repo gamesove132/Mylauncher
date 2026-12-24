@@ -54,6 +54,17 @@ namespace MyLauncher.Settings
                 if (minor >= 18) add("simulationDistance", "12");
                 return o;
             }
+            if (level == "boost")
+            {
+                add("renderDistance", "6"); add("particles", "2"); add("enableVsync", "false"); add("maxFps", "260");
+                add("entityShadows", "false"); add("mipmapLevels", "0");
+                if (minor <= 8) add("clouds", "false"); else add("renderClouds", "false");
+                if (minor <= 12) add("ao", "0");
+                if (minor <= 15) { add("fancyGraphics", "false"); add("useVbo", "true"); }
+                else { add("graphicsMode", "0"); add("biomeBlendRadius", "0"); add("entityDistanceScaling", "0.75"); }
+                if (minor >= 18) add("simulationDistance", "5");
+                return o;
+            }
             bool max = level == "max";
             add("renderDistance", max ? "4" : "6"); add("particles", max ? "2" : "1"); add("enableVsync", "false");
             add("entityShadows", "false"); add("mipmapLevels", max ? "0" : "1"); add("snooperEnabled", "false");
@@ -66,7 +77,7 @@ namespace MyLauncher.Settings
             return o;
         }
 
-        public static string ProfileFor(string level) { return level == "max" ? "max" : level == "high" ? "standard" : "low"; }
+        public static string ProfileFor(string level) { return level == "max" ? "max" : level == "high" || level == "boost" ? "standard" : "low"; }
 
         static string BackupPath(string gameDir) { return Path.Combine(gameDir, "optimizer_backup.json"); }
         public static bool HasBackup(string gameDir) { return File.Exists(BackupPath(gameDir)); }
@@ -79,11 +90,22 @@ namespace MyLauncher.Settings
                 var options = Path.Combine(gameDir, "options.txt");
                 Files.WriteText(BackupPath(gameDir), Json.Write(JObj.Of(
                     "options_txt", File.Exists(options) ? File.ReadAllText(options, Encoding.UTF8) : null,
-                    "cfg", JObj.Of("jvm_profile", cfg.JvmProfile, "high_priority", cfg.HighPriority, "close_on_launch", cfg.CloseOnLaunch, "opt_level", cfg.OptLevel))));
+                    "cfg", JObj.Of("jvm_profile", cfg.JvmProfile, "high_priority", cfg.HighPriority, "close_on_launch", cfg.CloseOnLaunch, "opt_level", cfg.OptLevel, "ram_gb", cfg.RamGb))));
+            }
+            else
+            {
+                // копія від старішої версії лаунчера не знала про пам'ять
+                var data = Json.ReadFile(BackupPath(gameDir));
+                var old = data.Obj("cfg");
+                if (old != null && old.Get("ram_gb") == null)
+                {
+                    old["ram_gb"] = cfg.RamGb;
+                    Files.WriteText(BackupPath(gameDir), Json.Write(data));
+                }
             }
             GameOptions.Write(gameDir, Options(baseVersion, level));
             cfg.JvmProfile = ProfileFor(level);
-            cfg.HighPriority = level == "max";
+            cfg.HighPriority = level == "max" || level == "boost";
             cfg.CloseOnLaunch = true;
             cfg.OptLevel = level;
         }
@@ -101,6 +123,8 @@ namespace MyLauncher.Settings
             cfg.HighPriority = saved.Bool("high_priority", cfg.HighPriority);
             cfg.CloseOnLaunch = saved.Bool("close_on_launch", cfg.CloseOnLaunch);
             cfg.OptLevel = "";
+            cfg.RamGb = (int)saved.Long("ram_gb", cfg.RamGb);
+            cfg.FpsBoostMods = false;
             File.Delete(BackupPath(gameDir));
             return true;
         }

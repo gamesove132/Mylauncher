@@ -68,6 +68,7 @@ namespace MyLauncher.Settings
         public string BedrockEdition { get { return S("bedrock_edition", "release"); } set { data["bedrock_edition"] = value; } }
         public bool BedrockClose { get { return B("bedrock_close", false); } set { data["bedrock_close"] = value; } }
         public bool ServersSynced { get { return B("servers_synced", false); } set { data["servers_synced"] = value; } }
+        public bool FpsBoostMods { get { return B("fps_boost_mods", false); } set { data["fps_boost_mods"] = value; } }
         public bool CheckUpdates { get { return B("check_updates", true); } set { data["check_updates"] = value; } }
     }
 }

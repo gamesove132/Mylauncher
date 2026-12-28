@@ -135,6 +135,7 @@ static class Program
     {
         PresentationTests.Run(Test);
         ReleaseTests.Run(Test);
+        ImportTests.Run(Test);
         XamlTests.Run(Test);
         Test("json", d =>
         {

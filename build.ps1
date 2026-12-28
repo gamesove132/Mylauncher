@@ -5,6 +5,9 @@ Set-Location $PSScriptRoot
 if (-not $Version) { $Version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Версія має бути у форматі 3.0.1 (тег v3.0.1), а не '$Version'" }
 
+# порожнє значення не передаємо: воно перекрило б UpdateRepo з Directory.Build.props
+$repo = @(); if ($UpdateRepo) { $repo = @("-p:UpdateRepo=$UpdateRepo") }
+
 function Run($exe) {
     & $exe @args
     if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" }
@@ -16,9 +19,9 @@ New-Item -ItemType Directory release | Out-Null
 Run dotnet run --project tests\MyLauncher.Tests -c Release -f net10.0
 Run dotnet run --project tests\MyLauncher.Tests -c Release -f net46
 
-Run dotnet publish src\MyLauncher.App -c Release -f net46 -o publish\Legacy "-p:UpdateRepo=$UpdateRepo" "-p:Version=$Version"
+Run dotnet publish src\MyLauncher.App -c Release -f net46 -o publish\Legacy @repo "-p:Version=$Version"
 Run dotnet publish src\MyLauncher.App -c Release -f net10.0-windows -r win-x64 --self-contained true `
-    "-p:PublishSingleFile=true" "-p:IncludeNativeLibrariesForSelfExtract=true" -o publish\Modern "-p:UpdateRepo=$UpdateRepo" "-p:Version=$Version"
+    "-p:PublishSingleFile=true" "-p:IncludeNativeLibrariesForSelfExtract=true" -o publish\Modern @repo "-p:Version=$Version"
 
 # самоперевірка: кожна сторінка в кожній темі та мові
 foreach ($edition in "Legacy", "Modern") {

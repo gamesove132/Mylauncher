@@ -1,10 +1,10 @@
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(2, 3, 0, 0), prodvers=(2, 3, 0, 0)),
+  ffi=FixedFileInfo(filevers=(2, 7, 0, 0), prodvers=(2, 7, 0, 0)),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('ProductName', 'MyLauncher'),
       StringStruct('FileDescription', 'MyLauncher'),
-      StringStruct('FileVersion', '2.3.0'),
-      StringStruct('ProductVersion', '2.3.0')])]),
+      StringStruct('FileVersion', '2.7.0'),
+      StringStruct('ProductVersion', '2.7.0')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ])

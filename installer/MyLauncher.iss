@@ -1,7 +1,7 @@
 ; Інсталятор MyLauncher (Inno Setup 6.x)
 #define AppName "MyLauncher"
 #ifndef AppVersion
-  #define AppVersion "3.0.0"
+  #define AppVersion "2.7.0"
 #endif
 ; Збірка: ISCC /DEdition=Legacy або /DEdition=Modern (SourceDir - готова публікація)
 #ifndef Edition
@@ -21,7 +21,7 @@ DefaultDirName={autopf}\{#AppName}
 ; За замовчуванням C:\Program Files\MyLauncher (потрібні права адміністратора).
 ; У діалозі можна обрати «лише для мене» (тоді папка в профілі) або будь-який інший шлях.
 PrivilegesRequired=admin
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=dialog commandline
 DisableWelcomePage=no
 DisableDirPage=no
 DisableProgramGroupPage=yes

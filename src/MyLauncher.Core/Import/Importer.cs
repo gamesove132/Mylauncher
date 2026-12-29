@@ -95,6 +95,8 @@ namespace MyLauncher.Import
         const string Suffix = "TLauncher";
         const string Temp = ".mlimport";
         const long Reserve = 256 * 1024 * 1024;
+        /// <summary>Як часто повідомляти про хід копіювання; тести ставлять 0.</summary>
+        public static int ProgressIntervalMs = 150;
 
         // ---------------- огляд ----------------
 
@@ -373,7 +375,7 @@ namespace MyLauncher.Import
 
             public void Send(bool always)
             {
-                if (report == null || (!always && clock.ElapsedMilliseconds - last < 150)) return;
+                if (report == null || (!always && clock.ElapsedMilliseconds - last < ProgressIntervalMs)) return;
                 last = clock.ElapsedMilliseconds;
                 var seconds = clock.Elapsed.TotalSeconds;
                 state.BytesPerSecond = seconds > 0.2 ? state.DoneBytes / seconds : 0;

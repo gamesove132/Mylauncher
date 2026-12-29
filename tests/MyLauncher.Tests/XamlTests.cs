@@ -54,7 +54,7 @@ static class XamlTests
             var dataType = (string)e.Attribute("DataType");
             var key = e.Attributes().Where(a => a.Name.LocalName == "Key").Select(a => a.Value).FirstOrDefault();
             if (dataType != null) context = typeof(HomePage).Assembly.GetType("MyLauncher.Presentation." + Regex.Match(dataType, @"p:(\w+)").Groups[1].Value, true);
-            else if (key == "ThemeCards") context = typeof(HomePage);
+            else if (key == "ThemeCard") context = typeof(ThemeItem);
             else if (key == "FileList") context = typeof(FolderPage);
         }
 

@@ -21,7 +21,7 @@ Run dotnet run --project tests\MyLauncher.Tests -c Release -f net46
 
 Run dotnet publish src\MyLauncher.App -c Release -f net46 -o publish\Legacy @repo "-p:Version=$Version"
 Run dotnet publish src\MyLauncher.App -c Release -f net10.0-windows -r win-x64 --self-contained true `
-    "-p:PublishSingleFile=true" "-p:IncludeNativeLibrariesForSelfExtract=true" -o publish\Modern @repo "-p:Version=$Version"
+    "-p:PublishSingleFile=true" "-p:IncludeNativeLibrariesForSelfExtract=true" "-p:PublishReadyToRun=true" -o publish\Modern @repo "-p:Version=$Version"
 
 # самоперевірка: кожна сторінка в кожній темі та мові
 foreach ($edition in "Legacy", "Modern") {

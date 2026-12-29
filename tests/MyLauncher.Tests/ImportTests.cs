@@ -260,7 +260,12 @@ static class ImportTests
 
             var other = Path.Combine(d, "game2");
             var cancel = new CancellationTokenSource();
-            var stopped = Importer.Run(Preview(source, other, "saves"), p => { if (p.DoneBytes > total / 4) cancel.Cancel(); }, cancel.Token);
+            // без паузи між повідомленнями: на швидкому диску копія встигала закінчитися раніше, ніж спрацює скасування
+            var interval = Importer.ProgressIntervalMs;
+            Importer.ProgressIntervalMs = 0;
+            ImportReport stopped;
+            try { stopped = Importer.Run(Preview(source, other, "saves"), p => { if (p.DoneBytes > total / 4) cancel.Cancel(); }, cancel.Token); }
+            finally { Importer.ProgressIntervalMs = interval; }
             Check(stopped.Cancelled && stopped.Incomplete.Count == 1 && stopped.Copied > 0, "cancel: " + stopped.Copied);
             Check(!Directory.Exists(P(other, "saves/Big")), "half a world must not look complete");
             Check(Directory.GetFiles(P(other, "saves/" + stopped.Incomplete[0]), "*", SearchOption.AllDirectories).Length == stopped.Copied, "copied files kept");

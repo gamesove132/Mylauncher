@@ -137,6 +137,7 @@ static class Program
         ReleaseTests.Run(Test);
         ImportTests.Run(Test);
         V29Tests.Run(Test);
+        CatalogTests.Register(Test);
         XamlTests.Run(Test);
         Test("json", d =>
         {

@@ -254,7 +254,7 @@ static class ReleaseTests
             var setup = Encoding.UTF8.GetBytes("setup-2.7.0");
             var http = new FakeHttp();
             var updater = new Updater(http, "o/r") { Wait = ms => { } };
-            Check(updater.Check("2.6.0", "s.exe").State == UpdateState.NoRelease, "404");
+            Check(updater.Check("2.6.0", "s.exe").State == UpdateState.RepoNotFound, "404 repository");
             http.Add(api, "{\"tag_name\":\"v2.7.0\",\"assets\":[{\"name\":\"s.exe\",\"digest\":\"sha256:" + Files.Sha256(setup) + "\",\"browser_download_url\":\"https://x/s\"}]}");
             var result = updater.Check("2.6.0", "s.exe");
             Check(result.State == UpdateState.Available && result.Info.Version == "2.7.0", "digest is enough");
@@ -317,6 +317,34 @@ static class ReleaseTests
             Check(UpdateHistory.TakeFailure(state, "2.6.0").Contains("exit code 5") && UpdateHistory.TakeFailure(state, "2.6.0") == null, "reported once");
             UpdateHistory.Record(state, "2.7.0", true, null);
             Check(UpdateHistory.TakeFailure(state, "2.7.0") == null && !UpdateHistory.Blocked(state, "2.7.0", "2.7.0"), "success is quiet");
+        });
+
+        test("update: no release, bad tag, unreachable server, 3.0 equals 3.0.0", d =>
+        {
+            const string repo = "https://api.github.com/repos/o/r", api = repo + "/releases/latest";
+            var http = new FakeHttp();
+            var updater = new Updater(http, "o/r") { Wait = ms => { } };
+            http.Add(repo, "{}");
+            Check(updater.Check("2.9.0", "s.exe").State == UpdateState.NoRelease, "no release yet");
+            http.Add(api, "{\"tag_name\":\"MyLauncher-3.0\",\"assets\":[]}");
+            Check(updater.Check("2.9.0", "s.exe").State == UpdateState.BadTag, "bad tag is not 'up to date'");
+            http.Add(api, "{\"tag_name\":\"v3.0\",\"assets\":[]}");
+            Check(updater.Check("3.0.0", "s.exe").State == UpdateState.UpToDate, "3.0 == 3.0.0");
+            Check(Versioning.Compare("3.0", "3.0.0") == 0 && Versioning.Compare("3.0.0", "3.0") == 0 && Versioning.Compare("3.0.1", "3.0") > 0
+                && Versioning.Compare("1.0", "1.0-beta") > 0 && Versioning.Compare("1.0.0", "1.0-beta") > 0 && Versioning.Compare("47.2.0", "47.10.0") < 0, "compare");
+            http.Offline = true;
+            try { updater.Check("2.9.0", "s.exe"); throw new Exception("offline looked like an answer"); }
+            catch (NetworkException) { }
+        });
+
+        test("ui: offline update check is not reported as up to date", d =>
+        {
+            var ui = new FakeUi();
+            var http = new FakeHttp { Offline = true };
+            var main = PresentationTests.Create(d, ui, http);
+            main.UpdateRepo = "o/r";
+            main.CheckUpdates(false);
+            Check(main.UpdateStatus.StartsWith("Не вдалося перевірити оновлення") && ui.Dialogs.Count == 0, main.UpdateStatus);
         });
 
         test("ui: update is downloaded, verified and handed to the helper", d =>

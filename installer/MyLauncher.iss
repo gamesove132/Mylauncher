@@ -1,7 +1,7 @@
 ; Інсталятор MyLauncher (Inno Setup 6.x)
 #define AppName "MyLauncher"
 #ifndef AppVersion
-  #define AppVersion "2.9.1"
+  #define AppVersion "2.9.3"
 #endif
 ; Збірка: ISCC /DEdition=Legacy або /DEdition=Modern (SourceDir - готова публікація)
 #ifndef Edition
